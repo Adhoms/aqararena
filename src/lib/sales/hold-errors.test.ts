@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Prisma } from "@/generated/prisma/client";
-import { isActiveHoldClash, isBusy, pgCode } from "./hold-errors";
+import { isActiveHoldClash, isBusy, isClientPhoneClash, pgCode } from "./hold-errors";
 
 // Errors shaped the way Prisma 7.10 builds them from @prisma/adapter-pg's DriverAdapterError
 // (node_modules/@prisma/client/runtime and @prisma/adapter-pg convertDriverError).
@@ -61,4 +61,17 @@ test("another named unique index, or no unique violation at all, isn't a hold cl
   assert.equal(isActiveHoldClash(postgres("P2010", "23505")), false, "a raw query's unique violation isn't P2002");
   assert.equal(isActiveHoldClash(deadlock()), false);
   assert.equal(isActiveHoldClash({ code: "P2002" }), false, "not a Prisma error");
+});
+
+const clientUnique = (constraint?: { index: string } | { fields: string[] }, table = "Client") =>
+  known("P2002", { originalCode: "23505", originalMessage: "duplicate key", kind: "UniqueConstraintViolation", constraint, table });
+
+test("a second client with the same phone in one developer is told apart from other unique errors", () => {
+  assert.equal(isClientPhoneClash(clientUnique({ index: "Client_developerId_phoneKey_key" })), true);
+  assert.equal(isClientPhoneClash(clientUnique({ fields: ["developerId", "phoneKey"] })), true);
+  assert.equal(isClientPhoneClash(clientUnique(undefined)), true, "unnamed, on the Client table");
+  assert.equal(isClientPhoneClash(clientUnique({ index: "SalesOffer_token_key" }, "SalesOffer")), false);
+  assert.equal(isClientPhoneClash(unique({ index: "UnitHold_unitId_active_key" })), false);
+  assert.equal(isClientPhoneClash(known("P2003")), false);
+  assert.equal(isClientPhoneClash(new Error("boom")), false);
 });

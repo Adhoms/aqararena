@@ -35,3 +35,18 @@ export function isActiveHoldClash(e: unknown) {
   const constraint = (e.meta as { driverAdapterError?: { cause?: { constraint?: { index?: unknown } } } } | undefined)?.driverAdapterError?.cause?.constraint;
   return constraint?.index === undefined || constraint.index === "UnitHold_unitId_active_key";
 }
+
+/**
+ * True when `e` is a second client with the same phone in one developer, refused by the partial index
+ * "Client_developerId_phoneKey_key". When the adapter names no index, a unique violation on the Client
+ * table counts (a client's only other unique key is its id).
+ */
+export function isClientPhoneClash(e: unknown) {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")) return false;
+  type Cause = { constraint?: { index?: unknown; fields?: unknown }; table?: unknown };
+  const cause = (e.meta as { driverAdapterError?: { cause?: Cause } } | undefined)?.driverAdapterError?.cause;
+  const constraint = cause?.constraint;
+  if (constraint?.index !== undefined) return constraint.index === "Client_developerId_phoneKey_key";
+  if (Array.isArray(constraint?.fields)) return constraint.fields.includes("phoneKey");
+  return cause?.table === "Client";
+}

@@ -45,7 +45,7 @@ That database is PGlite behind a socket: it runs **one transaction at a time** a
 - **UI tasks (9, 10, 11, 14, 15, 16, 17):** load the design skills named in spec section 11 first: `design-taste-frontend` and `make-interfaces-feel-better` (in this environment `design-taste-frontend:design-taste-frontend` and `make-interfaces-feel-better:make-interfaces-feel-better`). Stay inside the existing visual language (`src/app/admin/admin.css` classes in Sales, tokens in `src/app/globals.css`; no new colours or fonts). Arabic, right to left, phone first: check 360 px wide, every tap target at least 44 px (`min-h-11` on phones, `sm:min-h-9`/`sm:min-h-0` from `sm` up, as the phase-3 screens do). Every field: its title is the `<label htmlFor>`; the hint and the error slot are tied with `aria-describedby` (the phase-3 fixes in `offer-form.tsx`); never a hint inside a label.
 
 **Decisions already made (from the controller; not reopened here):**
-1. **Client ownership.** A client belongs to one developer and one owning salesperson. An agent sees and edits only their own clients. A team lead sees the whole team's, can transfer a client to another active salesperson (a `TRANSFER` line) and can delete a client (the privacy-request case): offers and holds keep their text snapshot (`clientName`… / `clientNote`) and their `clientId` becomes null. Agents have no delete; they use the stage `LOST`. Nothing is ever visible across developers.
+1. **Client ownership.** A client belongs to one developer and one owning salesperson. An agent sees and edits only their own clients. A team lead sees the whole team's, can transfer a client to another active salesperson (a `TRANSFER` line) and can delete a client (the privacy-request case). **Deleting is a real erasure** (revised by the controller), all in the delete's own transaction: (a) every `SalesOffer` of the client gets `clientName` «عميل محذوف» and `clientPhone` / `clientEmail` null, and the client fields of its snapshot the same (`/o` and the PDF print «عميل محذوف» / "Deleted client"); (b) those still `PENDING_APPROVAL` or `ISSUED` are cancelled through the phase-3 cancel path, so their PDF blobs are deleted after the commit; (c) its holds get `clientNote` «عميل محذوف»; (d) its comparisons only lose the link (their snapshot holds no client data: checked in Task 12's type); the client's file goes with it. Agents have no delete; they use the stage `LOST`. Nothing is ever visible across developers.
 2. **One client per phone within a developer.** A normalised phone key (digits; Egyptian `01…`, `1…`, `+20 1…`, `0020…` and `+20 01…` are the same number) is unique per developer when present: a partial unique index written in SQL in the migration, like phase 2's hold index. Adding an existing phone says «العميل ده مسجّل عند (اسم السيلز)» instead of creating a duplicate. That disclosure stays within the developer's own team.
 3. **Offers and holds link to clients.** `SalesOffer.clientId` (nullable; `clientName` / `clientPhone` / `clientEmail` stay as the snapshot text). `UnitHold.clientId` is new (phase 2 only had `clientNote`). The new-offer form picks one of the salesperson's clients or adds one in the same step: a phone matching their own client reuses it, one matching a colleague's client is refused with the message above. A hold can optionally attach a client.
 4. **ClientActivity** is written in the same transaction as the event: offer issued or pending approval; offer approved, rejected or cancelled; each share (WhatsApp, Telegram, Email, DEVICE); hold placed, converted or released; comparison created; note added; stage changed; transfer. The client page shows them newest first.
@@ -62,14 +62,15 @@ That database is PGlite behind a socket: it runs **one transaction at a time** a
 - **Every hold status change is in `src/lib/sales/hold-service.ts`** (create, convert, cancel, expiry, out of Sales, account disabled, portal/admin status change): one helper there, `endHolds`, can write the client line for every way a hold ends. It uses Prisma 7.10's `updateManyAndReturn` (checked in `src/generated/prisma/models/UnitHold.ts`), which returns only the rows *this* statement changed, so a hold ended twice at the same moment is logged once.
 - **`releaseExpired` is also called outside transactions** (`inventory.ts loadSalesUnit`, `my-holds.ts`). With a client line to write it must run in one: it now takes a transaction only, and those two callers wrap it in `db.$transaction`.
 - **`scripts/hold-race.ts`** calls `createHold({ account, unitId, clientNote })`: the new `clientId` is optional so it keeps compiling.
-- **A held unit's client note** (`UnitHold.clientNote`) is shown to the holder and team leads; when a hold is attached to a client and no note is typed, the client's name is written into the note, so a deleted client's hold still says who it was for (decision 1).
+- **A held unit's client note** (`UnitHold.clientNote`) is shown to the holder and team leads; when a hold is attached to a client and no note is typed, the client's name is written into the note (the holds list reads it). Erasing the client sets the note of every one of its holds to «عميل محذوف» (decision 1).
 - **`deleteDeveloper`** (`src/app/admin/actions.ts`) deletes the developer's holds first (they `RESTRICT` the salesperson), then the developer. The new tables point at `SalesAccount` with `NO ACTION` (checked at the end of the statement) and at `Developer` / `Client` with `CASCADE`, so the one cascading statement still removes everything, as it does for offers today. Task 22 checks it on the test database.
 - **The Sales menu** (`sales-nav.tsx`) is a client component with no props; `SalesShell` is a server component used by every signed-in page. `SalesShell` becomes `async`, reads today's follow-up count and passes it with the role to `SalesNav`.
 - **Search result rows are whole links** (`unit-results.tsx`): the compare button sits beside the link in the same row, never inside it.
 - **`/o`'s layout lives under the token** (`src/app/o/[token]/layout.tsx`), not at `src/app/o/layout.tsx` as the phase-3 plan first said; `/c` follows the code.
 - **Cairo has summer time again** (last Friday of April to the last Thursday of October; `src/lib/format.test.ts` already checks the April switch), and Egypt moves its clocks at midnight: a day can start at 01:00 or have 23:00 twice. "End of today" and the follow-up time field never assume a fixed offset (Task 2).
 - **Postgres treats NULLs as distinct in a unique index**, so a plain `@@unique([developerId, phoneKey])` would behave the same as the partial index. Decision 2 asks for the partial index written in SQL; Prisma 7.10 ignores partial indexes when diffing (as it does `UnitHold_unitId_active_key`), so the schema has no `@@unique` and lookups by phone use `findFirst`.
-- **Deadlock note:** deleting a client takes its row lock and then sets `clientId` to null on its offers and holds; a hold being cancelled at that very moment holds the hold row and then asks for the client's key-share lock. Postgres detects the deadlock and aborts one side (`40P01`), which `isBusy` already turns into «جرّب تاني». Rare (a lead deleting a client in the same second); accepted.
+- **Erasing a client needs the offer cancel path, but `offer-service.ts` already imports `client-service.ts`** (`pickClient`). To avoid an import cycle, the erasure lives in its own module, `src/lib/sales/client-erasure.ts` (Task 8), which imports both; phase 3's `cancelOffer` is split so its transaction body (`cancelOfferTx`) runs inside the erasure's transaction and hands back the PDF to delete after the commit. What the erasure can't reach, said in the privacy text: emails and WhatsApp messages already sent, and a PDF whose blob deletion fails after the commit (logged; its name is random and no row points at it any more). The email rate-limit key holds only a hash of the address and expires within the hour.
+- **Deadlock note:** erasing a client locks its row, then its offers' rows, then sets `clientId` to null on its offers and holds; a share or a hold being cancelled at that very moment holds the offer or hold row and then asks for the client's key-share lock. Postgres detects the deadlock and aborts one side (`40P01`), which `isBusy` already turns into «جرّب تاني». Rare (a lead deleting a client in the same second); accepted.
 - **Comparisons are Arabic only.** The spec gives offers a language (5.4) but says nothing for comparisons (5.5); the Sales UI is Arabic. A language switch can come later.
 
 ---
@@ -86,11 +87,13 @@ That database is PGlite behind a socket: it runs **one transaction at a time** a
 | `src/lib/sales/client-activity.ts` (new) + test | `ActivityEvent` and `describeActivity` (kind and Arabic line). |
 | `src/lib/sales/hold-errors.ts` (modify) + test | `isClientPhoneClash`. |
 | `src/lib/sales/activity-log.ts` (new, server-only) | `logActivity`: the one writer of `ClientActivity`. |
-| `src/lib/sales/client-service.ts` (new, server-only) | Lists, follow-ups, the client's file, create/update/status/note/transfer/delete, pickers, `pickClient`, export rows. |
+| `src/lib/sales/client-service.ts` (new, server-only) | Lists, follow-ups, the client's file, create/update/status/note/transfer, pickers, `pickClient`, export rows. |
+| `src/lib/sales/client-erasure.ts` (new, server-only) | `deleteClient`: the privacy erasure (offers renamed «عميل محذوف» and cancelled, holds' notes, then the client). |
+| `src/lib/sales/offer-snapshot.ts` (modify) + test, `src/lib/sales/offer-copy.ts`, `src/components/offer/offer-document.tsx` (modify) | `DELETED_CLIENT_NAME`, `eraseSnapshotClient`; the offer page prints «عميل محذوف» / "Deleted client". |
 | `src/lib/sales/hold-service.ts`, `inventory.ts`, `my-holds.ts` (modify) | `endHolds` with client lines, `convertedAt`, optional client on a hold; `releaseExpired` in a transaction. |
 | `src/app/sales/hold-actions.ts`, `src/components/sales/hold-panel.tsx`, `src/app/sales/holds/page.tsx` (modify) | Pick a client for a hold; show it. |
 | `src/lib/sales/offers.ts` (modify) + test | `readOfferForm` returns a client choice. |
-| `src/lib/sales/offer-service.ts`, `src/app/sales/offer-actions.ts` (modify) | Offers on clients; client lines for create, approve, reject, cancel, share; `clientOffers`. |
+| `src/lib/sales/offer-service.ts`, `src/app/sales/offer-actions.ts` (modify) | Offers on clients; client lines for create, approve, reject, cancel, share; `clientOffers`; `cancelOfferTx` (the cancel's transaction body, reused by the erasure). |
 | `src/components/sales/offer-form.tsx`, `src/app/sales/units/[id]/offer/page.tsx`, `src/app/sales/offers/[id]/page.tsx` (modify) | The client picker; link to the client's file. |
 | `src/components/sales/field.tsx` (new) | `Field`, `SALES_INPUT`, `describedBy` for server-rendered Sales forms. |
 | `src/components/sales/client-badges.tsx`, `client-list.tsx`, `client-fields.tsx`, `client-timeline.tsx` (new) | Client UI pieces. |
@@ -165,9 +168,9 @@ In `model SalesAccount`, after `cancelledOffers    SalesOffer[]  @relation("Offe
 In `model UnitHold`, replace the `clientNote` comment and add the client and the conversion time:
 
 ```prisma
-  /// Who the unit is held for, as typed (or the client's name when a client is attached). Kept when the client is deleted.
+  /// Who the unit is held for, as typed (or the client's name when a client is attached). «عميل محذوف» once the client is erased.
   clientNote     String?            @db.VarChar(200)
-  /// The client the hold is for, if any. Null once the client is deleted (the note stays).
+  /// The client the hold is for, if any. Null once the client is erased (src/lib/sales/client-erasure.ts).
   clientId       String?
   client         Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
 ```
@@ -182,7 +185,7 @@ and after `releaseReason  HoldReleaseReason?`:
 and next to the existing indexes: `@@index([clientId])`.
 
 In `model SalesOffer`, replace the comment above `clientName` with
-`/// Who the offer is for, as issued: copied from the client, and kept when the client is deleted.`
+`/// Who the offer is for, as issued: copied from the client. Erasing the client sets «عميل محذوف» and nulls phone and email.`
 and after `clientEmail    String?        @db.VarChar(200)` add:
 
 ```prisma
@@ -200,7 +203,8 @@ At the end of the file:
 ```prisma
 /// A developer's client in AqarArena Sales (spec sections 3, 4 and 9). Owned by one salesperson; agents
 /// see their own, team leads the team's (src/lib/sales/scope.ts salesClientWhere). The developer owns
-/// the data; deleting a client removes its file, and its offers and holds keep their own copy of the name.
+/// the data; deleting a client erases it (src/lib/sales/client-erasure.ts): its file, and its name, phone
+/// and email on its offers (snapshots included) and holds.
 model Client {
   id             String           @id @default(cuid())
   developerId    String
@@ -1357,18 +1361,8 @@ export async function transferClient(lead: ClientActor, id: string, toId: string
   }, TX_OPTIONS);
 }
 
-/**
- * A team lead deletes a client (a privacy request, decision 1): its file goes; its offers, holds and
- * comparisons stay with their own copy of the name, their clientId set to null by the database.
- */
-export async function deleteClient(lead: ClientActor, id: string): Promise<ActionResult> {
-  if (lead.role !== "LEAD") return GONE;
-  const { count } = await db.client.deleteMany({ where: { id, ...salesClientWhere(lead) } });
-  if (!count) return GONE;
-  // For the record of privacy requests: which client of which company, and who; never who the client was.
-  console.info("[client-delete]", { developer: lead.developerId, client: id, by: lead.id });
-  return { ok: true, message: "العميل اتمسح ✓" };
-}
+// Deleting a client (the privacy erasure) is in client-erasure.ts (Task 8): it needs the offer cancel
+// path, and offer-service.ts imports this file.
 
 /** My own clients for a picker (a new offer, a hold, a comparison), the latest touched first. */
 export function myClientOptions(me: ClientActor): Promise<ClientOption[]> {
@@ -1440,7 +1434,7 @@ Expected: clean.
 
 ```bash
 git add src/lib/sales/client-service.ts
-git commit -m "Client service: lists by stage, today's follow-ups, the client's file, create, edit, stage and follow-up, notes, transfer, delete, pickers and export rows"
+git commit -m "Client service: lists by stage, today's follow-ups, the client's file, create, edit, stage and follow-up, notes, transfer, pickers and export rows"
 ```
 
 ---
@@ -1781,10 +1775,11 @@ git commit -m "Holds: optionally for a client; every way a hold ends (expired, c
 
 ---
 
-### Task 8: Offers on clients, and their lines
+### Task 8: Offers on clients, their lines, and erasing a client
 
 **Files:**
-- Modify: `src/lib/sales/offers.ts`, `src/lib/sales/offers.test.ts`, `src/lib/sales/offer-service.ts`, `src/app/sales/offer-actions.ts`, `src/components/sales/offer-form.tsx`, `src/app/sales/units/[id]/offer/page.tsx`, `src/app/sales/offers/[id]/page.tsx`
+- Modify: `src/lib/sales/offers.ts`, `src/lib/sales/offers.test.ts`, `src/lib/sales/offer-service.ts`, `src/app/sales/offer-actions.ts`, `src/components/sales/offer-form.tsx`, `src/app/sales/units/[id]/offer/page.tsx`, `src/app/sales/offers/[id]/page.tsx`, `src/lib/sales/clients.ts`, `src/lib/sales/clients.test.ts`, `src/lib/sales/offer-snapshot.ts`, `src/lib/sales/offer-snapshot.test.ts`, `src/lib/sales/offer-copy.ts`, `src/components/offer/offer-document.tsx`
+- Create: `src/lib/sales/client-erasure.ts`
 
 - [ ] **Step 1: Failing test for the form**
 
@@ -1947,17 +1942,68 @@ and in its `catch`, before `isMissingReference`:
       return count ? { ok: true, message: "اتوافق ✓ والعرض بقى ساري" } : DECIDED;
 ```
 
-`cancelOffer`: add `clientId: true, snapshot: true` to the first `select`, and in the transaction, after the `updateMany`:
+`cancelOffer`: split its transaction body out, so the client erasure (Step 8b) cancels through the very same path inside its own transaction. Replace the whole function with (add `type OfferStatusValue` to the import from `./offers`):
 
 ```ts
-      const snap = asSnapshot(offer.snapshot);
-      if (count && offer.clientId && snap) {
-        // A team lead turning down a colleague's request rejects it; anything else cancels.
-        const type = pending && offer.salesAccountId !== actor.id ? "OFFER_REJECTED" : "OFFER_CANCELLED";
-        await logActivity(tx, [{ clientId: offer.clientId, salesAccountId: actor.id, refId: offerId, event: { type, unit: snap.unit.label, project: snap.project.nameAr } }]);
-      }
-      return { count, oldPdf: row?.pdfUrl ?? null };
+/** What cancelling needs to know about an offer, read scoped by the actor's developer. */
+type CancelFacts = { id: string; salesAccountId: string; developerId: string; status: OfferStatusValue; clientId: string | null; snapshot: Prisma.JsonValue };
+
+/**
+ * The cancel's transaction body (phase 3), shared by cancelOffer and the client erasure (client-erasure.ts).
+ * Conditioned on the status read, so a parallel approval is never undone silently. An offer that never
+ * went out gets a new token, so its link never opens. The row is locked first, so a PDF stored at the
+ * same moment is either seen here or not stored at all (offerPdf stores only on an issued offer); its
+ * address is cleared and handed back, for the caller to delete after the commit (deleteOfferPdf).
+ * `log: false` writes no client line (the erasure deletes the client's file anyway).
+ */
+export async function cancelOfferTx(tx: Tx, actor: OfferActor, offer: CancelFacts, now: Date, { log = true } = {}): Promise<{ count: number; oldPdf: string | null }> {
+  const pending = offer.status === "PENDING_APPROVAL";
+  const [row] = await tx.$queryRaw<{ pdfUrl: string | null }[]>`SELECT "pdfUrl" FROM "SalesOffer" WHERE "id" = ${offer.id} FOR UPDATE`;
+  const { count } = await tx.salesOffer.updateMany({
+    where: { id: offer.id, ...salesOfferWhere(actor.developerId), status: offer.status },
+    data: { status: "CANCELLED", cancelledById: actor.id, cancelledAt: now, pdfUrl: null, ...(pending && { token: newOfferToken() }) },
+  });
+  const snap = asSnapshot(offer.snapshot);
+  if (log && count && offer.clientId && snap) {
+    // A team lead turning down a colleague's request rejects it; anything else cancels.
+    const type = pending && offer.salesAccountId !== actor.id ? "OFFER_REJECTED" : "OFFER_CANCELLED";
+    await logActivity(tx, [{ clientId: offer.clientId, salesAccountId: actor.id, refId: offer.id, event: { type, unit: snap.unit.label, project: snap.project.nameAr } }]);
+  }
+  return { count, oldPdf: count ? (row?.pdfUrl ?? null) : null };
+}
+
+/** Deletes a stored offer PDF after the commit. A failure is logged: the blob's name is random and no row points at it any more. */
+export async function deleteOfferPdf(url: string | null): Promise<void> {
+  if (!url || !process.env.BLOB_READ_WRITE_TOKEN) return;
+  await del(url).catch((e) => console.error("[offer-pdf-delete]", e));
+}
+
+/** Cancels an offer (its salesperson or a team lead), or rejects one waiting for approval (a team lead). */
+export async function cancelOffer(actor: OfferActor, offerId: string, now = new Date()): Promise<ActionResult> {
+  const offer = await db.salesOffer.findFirst({
+    where: { id: offerId, ...salesOfferWhere(actor.developerId) },
+    select: { id: true, salesAccountId: true, developerId: true, status: true, clientId: true, snapshot: true },
+  });
+  if (!offer || !canSeeOffer(actor, offer)) return GONE;
+  if (!canCancelOffer(actor, offer)) return { ok: false, message: "العرض ده متلغي بالفعل" };
+  const pending = offer.status === "PENDING_APPROVAL";
+  let result: { count: number; oldPdf: string | null };
+  try {
+    result = await db.$transaction(async (tx) => {
+      await limitLockWait(tx);
+      return cancelOfferTx(tx, actor, offer, now);
+    }, TX_OPTIONS);
+  } catch (e) {
+    if (isBusy(e)) return { ok: false, message: BUSY.message };
+    throw e;
+  }
+  if (!result.count) return pending ? DECIDED : { ok: false, message: "العرض ده متلغي بالفعل" };
+  await deleteOfferPdf(result.oldPdf);
+  return { ok: true, message: pending && offer.salesAccountId !== actor.id ? "اترفض ✓" : "اتلغى ✓" };
+}
 ```
+
+Its behaviour for the salesperson and the team lead is phase 3's, unchanged; only the PDF deletion now logs a failure instead of swallowing it.
 
 `recordShare`: add `clientId: true` to its `select`, and replace everything after the `findFirst`:
 
@@ -2095,16 +2141,149 @@ and `<OfferForm … clients={clients} />` (`import { myClientOptions } from "@/l
     ],
 ```
 
+- [ ] **Step 8b: Deleting a client erases it (failing tests first)**
+
+Decision 1, as revised: deleting a client is the privacy-request path, so its name, phone and email leave every row, in the delete's own transaction.
+
+In `src/lib/sales/clients.test.ts`, add `DELETED_CLIENT_NAME` to the import and append:
+
+```ts
+test("an erased client is named «عميل محذوف» wherever it was", () => {
+  assert.equal(DELETED_CLIENT_NAME, "عميل محذوف");
+});
+```
+
+In `src/lib/sales/offer-snapshot.test.ts`, extend the import with `eraseSnapshotClient` and add `import { DELETED_CLIENT_NAME } from "./clients";`, then append:
+
+```ts
+test("erasing the client leaves no name or phone in an offer's snapshot, and nothing else changes", () => {
+  const snap = { v: SNAPSHOT_VERSION, price: 1, client: { name: "أحمد علي", phone: "01012345678" }, salesperson: { nameAr: "سارة", phone: "01000000000" } };
+  const erased = eraseSnapshotClient(snap) as typeof snap;
+  assert.deepEqual(erased.client, { name: DELETED_CLIENT_NAME, phone: null });
+  assert.deepEqual(erased.salesperson, snap.salesperson);
+  assert.equal(erased.price, 1);
+  assert.doesNotMatch(JSON.stringify(erased), /أحمد|01012345678/);
+  // A snapshot this code can't read (an old shape) still loses its client fields.
+  assert.deepEqual(eraseSnapshotClient({ v: 0, client: { name: "x", phone: "y", email: "z" } }), { v: 0, client: { name: DELETED_CLIENT_NAME, phone: null } });
+  assert.equal(eraseSnapshotClient(null), null);
+});
+```
+
+Run: `node --import tsx --test src/lib/sales/clients.test.ts src/lib/sales/offer-snapshot.test.ts`
+Expected: FAIL (the two exports don't exist).
+
+Add to `src/lib/sales/clients.ts`:
+
+```ts
+/** What an erased client's offers and holds say instead of the client's name (decision 1, revised). */
+export const DELETED_CLIENT_NAME = "عميل محذوف";
+```
+
+Append to `src/lib/sales/offer-snapshot.ts` (with `import { DELETED_CLIENT_NAME } from "./clients";`):
+
+```ts
+/**
+ * A stored snapshot with its client erased (a privacy request): the name becomes «عميل محذوف», the phone
+ * goes; everything else stays as issued. Works on any stored shape, readable by asSnapshot or not.
+ */
+export function eraseSnapshotClient(json: unknown): unknown {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return json;
+  return { ...(json as Record<string, unknown>), client: { name: DELETED_CLIENT_NAME, phone: null } };
+}
+```
+
+Run the two test files again. Expected: PASS.
+
+The offer page and its PDF print the client's name on the cover (`src/components/offer/offer-document.tsx`, «مقدم إلى»). An erased client reads in the offer's language: in `src/lib/sales/offer-copy.ts` add `deletedClient: "عميل محذوف",` to the Arabic copy and `deletedClient: "Deleted client",` to the English one (the `OfferCopy` check makes both required), and in `offer-document.tsx` (`import { DELETED_CLIENT_NAME } from "@/lib/sales/clients";`):
+
+```tsx
+            <span className="t-lg font-medium">{snap.client.name === DELETED_CLIENT_NAME ? c.deletedClient : snap.client.name}</span>
+```
+
+The erasure:
+
+```ts
+// src/lib/sales/client-erasure.ts
+import "server-only";
+import { db } from "@/lib/db";
+import type { Prisma } from "@/generated/prisma/client";
+import { DELETED_CLIENT_NAME, canDeleteClient, type ClientActor } from "./clients";
+import { isBusy } from "./hold-errors";
+import { BUSY, limitLockWait, TX_OPTIONS } from "./hold-service";
+import { cancelOfferTx, deleteOfferPdf } from "./offer-service";
+import { eraseSnapshotClient } from "./offer-snapshot";
+import { salesClientWhere, salesOfferWhere, teamHoldWhere } from "./scope";
+
+// Deleting a client (spec section 9; phase-4 decision 1, revised): the privacy-request path, a real
+// erasure. Its own module because it needs the offer cancel path, and offer-service.ts imports
+// client-service.ts. What it can't reach (emails and WhatsApp messages already sent) the privacy
+// policy says.
+
+const GONE = { ok: false, message: "العميل ده مش موجود" };
+
+/**
+ * A team lead deletes a client, in one transaction: every offer of the client is renamed «عميل محذوف»
+ * without phone or email, in its row and in its snapshot; those still waiting for approval or issued are
+ * cancelled through the phase-3 cancel path (cancelOfferTx), and their PDFs deleted after the commit;
+ * its holds' notes become «عميل محذوف»; its comparisons only lose the link (their snapshot holds no client
+ * data, comparison.ts ComparisonSnapshot); then the client goes, and its file with it (ClientActivity
+ * cascades; offers, holds and comparisons get clientId null).
+ */
+export async function deleteClient(lead: ClientActor, id: string, now = new Date()): Promise<{ ok: boolean; message: string }> {
+  if (lead.role !== "LEAD") return GONE;
+  const pdfs: string[] = [];
+  let offers = 0;
+  try {
+    const erased = await db.$transaction(async (tx): Promise<boolean> => {
+      await limitLockWait(tx);
+      const client = await tx.client.findFirst({ where: { id, ...salesClientWhere(lead) }, select: { id: true, ownerId: true, developerId: true } });
+      if (!client || !canDeleteClient(lead, client)) return false;
+      // The client first, then its offers in id order: a new offer or hold for it waits, or is seen below.
+      await tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${client.id} FOR UPDATE`;
+      const rows = await tx.salesOffer.findMany({
+        where: { clientId: client.id, ...salesOfferWhere(lead.developerId) },
+        orderBy: { id: "asc" },
+        select: { id: true, salesAccountId: true, developerId: true, status: true, clientId: true, snapshot: true },
+      });
+      for (const offer of rows) {
+        if (offer.status !== "CANCELLED") {
+          const { oldPdf } = await cancelOfferTx(tx, lead, offer, now, { log: false });
+          if (oldPdf) pdfs.push(oldPdf);
+        }
+        await tx.salesOffer.update({
+          where: { id: offer.id },
+          data: { clientName: DELETED_CLIENT_NAME, clientPhone: null, clientEmail: null, snapshot: eraseSnapshotClient(offer.snapshot) as Prisma.InputJsonValue },
+        });
+      }
+      offers = rows.length;
+      await tx.unitHold.updateMany({ where: { clientId: client.id, ...teamHoldWhere(lead.developerId) }, data: { clientNote: DELETED_CLIENT_NAME } });
+      await tx.client.delete({ where: { id: client.id } });
+      return true;
+    }, TX_OPTIONS);
+    if (!erased) return GONE;
+  } catch (e) {
+    if (isBusy(e)) return BUSY;
+    throw e;
+  }
+  for (const url of pdfs) await deleteOfferPdf(url);
+  // For the record of privacy requests: which client of which company, who, and how much was erased; never who the client was.
+  console.info("[client-delete]", { developer: lead.developerId, client: id, by: lead.id, offers, pdfs: pdfs.length });
+  return { ok: true, message: "العميل اتمسح ✓ واسمه ورقمه وإيميله اتشالوا من عروضه وحجوزاته" };
+}
+```
+
+(A snapshot is never null on a stored offer: the column is required. `eraseSnapshotClient` returns the same JSON type it gets for objects, so the cast is safe.)
+
 - [ ] **Step 9: Check, look, commit**
 
 Run: `npm test && npm run typecheck && npm run lint`
 Expected: all pass, clean.
 
-On `next dev`: a new offer with a new client and phone `01012345678` → the offer is made, and the client exists (Prisma Studio) with phone key `201012345678` and a line «طلع عرض سعر على …». A second offer typing `+20 101 234 5678` reuses the same client. As a colleague, typing the same phone answers «العميل ده مسجّل عند (الاسم)» and makes nothing. Picking a client from the list hides the three fields. Approve, reject, cancel and a WhatsApp tap each add their line. At 360 px the select and fields are 44 px tall.
+On `next dev`: a new offer with a new client and phone `01012345678` → the offer is made, and the client exists (Prisma Studio) with phone key `201012345678` and a line «طلع عرض سعر على …». A second offer typing `+20 101 234 5678` reuses the same client. As a colleague, typing the same phone answers «العميل ده مسجّل عند (الاسم)» and makes nothing. Picking a client from the list hides the three fields. Approve, reject, cancel and a WhatsApp tap each add their line; cancelling still works as in phase 3 (an offer waiting for approval gets a new token). At 360 px the select and fields are 44 px tall. (The erasure is exercised by `scripts/client-scope.ts` in Task 19 and from the client's page in Task 10.)
 
 ```bash
-git add src/lib/sales/offers.ts src/lib/sales/offers.test.ts src/lib/sales/offer-service.ts src/app/sales/offer-actions.ts src/components/sales/offer-form.tsx "src/app/sales/units/[id]/offer/page.tsx" "src/app/sales/offers/[id]/page.tsx"
-git commit -m "Offers are for a client: pick one or add one in the form (a colleague's phone is refused with whose client it is); issuing, approval, rejection, cancelling and every share write a line on the client's file"
+git add src/lib/sales/offers.ts src/lib/sales/offers.test.ts src/lib/sales/offer-service.ts src/app/sales/offer-actions.ts src/components/sales/offer-form.tsx "src/app/sales/units/[id]/offer/page.tsx" "src/app/sales/offers/[id]/page.tsx" src/lib/sales/clients.ts src/lib/sales/clients.test.ts src/lib/sales/offer-snapshot.ts src/lib/sales/offer-snapshot.test.ts src/lib/sales/offer-copy.ts src/components/offer/offer-document.tsx src/lib/sales/client-erasure.ts
+git commit -m "Offers are for a client: pick one or add one in the form (a colleague's phone is refused with whose client it is); issuing, approval, rejection, cancelling and every share write a line on the client's file. Deleting a client erases it: its offers become «عميل محذوف» without phone or email (snapshots too) and are cancelled, its holds' notes too"
 ```
 
 ---
@@ -2125,7 +2304,8 @@ Load the design skills first (see Conventions). Read `node_modules/next/dist/doc
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { FormReader, type FormState } from "@/lib/admin/form";
-import { addClientNote, createClient, deleteClient, transferClient, updateClient, updateClientStatus } from "@/lib/sales/client-service";
+import { deleteClient } from "@/lib/sales/client-erasure";
+import { addClientNote, createClient, transferClient, updateClient, updateClientStatus } from "@/lib/sales/client-service";
 import { readClientForm, readClientStatus, readNote, type ClientActor } from "@/lib/sales/clients";
 import { requireSales, type SalesUser } from "@/lib/sales/session";
 
@@ -2714,14 +2894,14 @@ export default async function SalesClientPage({ params }: PageProps<"/sales/clie
                   مسح العميل
                 </h2>
                 <p className="m-0 text-sm leading-relaxed text-pretty text-muted">
-                  لو العميل طلب مسح بياناته: ملفه ونشاطه بيتمسحوا نهائي. العروض اللي طلعتله بتفضل باسمه زي ما اتبعتت، والحجوزات بملاحظتها. لو بس مكمّلش، غيّر المرحلة لـ «مكمّلش» بدل المسح.
+                  لو العميل طلب مسح بياناته: ملفه ونشاطه بيتمسحوا نهائي، واسمه ورقمه وإيميله بيتشالوا من كل عروضه وحجوزاته (بتبقى «عميل محذوف»)، وعروضه اللي لسه سارية أو مستنية موافقة بتتلغي. لو بس مكمّلش، غيّر المرحلة لـ «مكمّلش» بدل المسح.
                 </p>
                 <AdminForm
                   action={deleteClientAction}
                   submitLabel="امسح العميل"
                   pendingLabel="جارٍ المسح…"
                   submitClassName={`${touch} admin-btn-danger`}
-                  confirmText={`تمسح ${client.name} نهائي؟ ملفه ونشاطه مش هيرجعوا.`}
+                  confirmText={`تمسح ${client.name} نهائي؟ ملفه ونشاطه هيتمسحوا، وعروضه هتتلغي وتبقى باسم «عميل محذوف». مفيش رجوع.`}
                 >
                   <input type="hidden" name="clientId" value={client.id} />
                 </AdminForm>
@@ -2802,7 +2982,7 @@ export default async function SalesClientPage({ params }: PageProps<"/sales/clie
 Run: `npm run typecheck && npm run lint`
 Expected: clean.
 
-On `next dev`: the file of a client with an offer, a hold and a note shows them newest first, the offer line linking to the offer; changing the stage adds «المرحلة اتغيّرت من … لـ …» and only once for one change; the follow-up field shows the saved Cairo time and an empty field clears it. As an agent, a colleague's client's address `/sales/clients/<id>` gives the not-found page, and there is no transfer or delete. As a lead: transfer to an active colleague (the list has no disabled accounts), then the owner changes and a TRANSFER line appears; delete asks first and lands on the list with «العميل اتمسح ✓»; the deleted client's offer still says its name. 360 px: forms first, every target 44 px, nothing scrolls sideways; 1280 px: the forms in a side column.
+On `next dev`: the file of a client with an offer, a hold and a note shows them newest first, the offer line linking to the offer; changing the stage adds «المرحلة اتغيّرت من … لـ …» and only once for one change; the follow-up field shows the saved Cairo time and an empty field clears it. As an agent, a colleague's client's address `/sales/clients/<id>` gives the not-found page, and there is no transfer or delete. As a lead: transfer to an active colleague (the list has no disabled accounts), then the owner changes and a TRANSFER line appears; delete asks first and lands on the list with «العميل اتمسح ✓ …»; the client's offers now say «عميل محذوف» with no phone or email and show «اتلغى», `/o/<token>` of one of them shows the cancelled banner and «مقدم إلى عميل محذوف» (English offer: "Prepared for Deleted client"), and its holds' notes say «عميل محذوف». 360 px: forms first, every target 44 px, nothing scrolls sideways; 1280 px: the forms in a side column.
 
 ```bash
 git add src/components/sales/client-timeline.tsx "src/app/sales/clients/[id]/page.tsx"
@@ -4798,8 +4978,9 @@ The unit tests (Tasks 3 and 4) prove the rules and the `where` clauses; this scr
 /**
  * Proves the client scope rules against a real database (phase 4, decision 10): an agent can't read or
  * change a colleague's client, nobody crosses developers, one client per phone within a developer,
- * holds and comparisons write the client's file, deleting a client keeps the copies of its name, and
- * deleting a developer still removes everything in one cascade. Runs the real services. It refuses
+ * holds, offers and comparisons write the client's file, deleting a client erases its name, phone and
+ * email from every row (offers renamed «عميل محذوف» and cancelled, snapshots included, holds' notes too),
+ * and deleting a developer still removes everything in one cascade. Runs the real services. It refuses
  * any database that isn't on this machine, so it can't touch the live one.
  *
  *   node --conditions=react-server --env-file=.env --import tsx scripts/client-scope.ts
@@ -4809,10 +4990,14 @@ The unit tests (Tasks 3 and 4) prove the rules and the `where` clauses; this scr
  */
 import assert from "node:assert/strict";
 import { db } from "../src/lib/db";
-import { addClientNote, createClient, deleteClient, dueFollowUps, exportClients, listClients, loadClient, transferClient, updateClientStatus } from "../src/lib/sales/client-service";
-import { phoneKey, type ClientActor } from "../src/lib/sales/clients";
+import { plansForType } from "../src/lib/sales/budget";
+import { deleteClient } from "../src/lib/sales/client-erasure";
+import { addClientNote, createClient, dueFollowUps, exportClients, listClients, loadClient, transferClient, updateClientStatus } from "../src/lib/sales/client-service";
+import { DELETED_CLIENT_NAME, phoneKey, type ClientActor } from "../src/lib/sales/clients";
 import { comparisonUnits, createComparison, loadComparison } from "../src/lib/sales/comparison-service";
 import { cancelHold, createHold } from "../src/lib/sales/hold-service";
+import { salesPlans } from "../src/lib/sales/inventory";
+import { createOffer } from "../src/lib/sales/offer-service";
 
 async function main() {
   const url = process.env.DATABASE_URL;
@@ -4844,18 +5029,22 @@ async function main() {
     const lead = await account(devX, "lead", "LEAD");
     const leadY = await account(devY, "leadY", "LEAD");
     const due = { stage: "NEW" as const, nextFollowUpAt: new Date(Date.now() - 60_000), notes: null };
-    const person = (name: string, phone: string) => ({ name, phone, phoneKey: phoneKey(phone), email: null, ...due });
+    const person = (name: string, phone: string, email: string | null = null) => ({ name, phone, phoneKey: phoneKey(phone), email, ...due });
+    // This run's client: a name, a mobile and an email no other row has, so the erasure check below can search for them.
+    const NAME = `عميل ${tag}`;
+    const PHONE = `010${String(Date.now()).slice(-8)}`;
+    const EMAIL = `${tag}@example.test`;
 
     // One client per phone within a developer; another developer may have the same person.
-    const created = await createClient(agent1, person("عميل تجربة", "01099990000"));
+    const created = await createClient(agent1, person(NAME, PHONE, EMAIL));
     if (!created.ok) throw new Error(created.message);
     const c1 = created.id;
-    const byColleague = await createClient(agent2, person("نفس الرقم", "+20 109 999 0000"));
+    const byColleague = await createClient(agent2, person("نفس الرقم", `+20 ${PHONE.slice(1)}`));
     assert.equal(byColleague.ok, false, "a colleague's phone is refused");
     assert.match(byColleague.ok ? "" : byColleague.message, new RegExp(`مسجّل عند ${tag}-a1$`));
-    const again = await createClient(agent1, person("تاني", "0020 109 999 0000"));
+    const again = await createClient(agent1, person("تاني", `0020 ${PHONE.slice(1)}`));
     assert.match(again.ok ? "" : again.message, /عندك/);
-    const inY = await createClient(leadY, person("عميل المطور التاني", "01099990000"));
+    const inY = await createClient(leadY, person("عميل المطور التاني", PHONE));
     if (!inY.ok) throw new Error(inY.message);
 
     // A colleague can't read or change it; agents never delete or export.
@@ -4871,11 +5060,11 @@ async function main() {
     assert.ok(await loadClient(agent1, c1));
     assert.ok(await loadClient(lead, c1));
     assert.ok((await dueFollowUps(lead)).some((c) => c.id === c1));
-    assert.ok((await exportClients(lead)).some((c) => c.name === "عميل تجربة"));
+    assert.ok((await exportClients(lead)).some((c) => c.name === NAME));
     assert.equal(await loadClient(leadY, c1), null);
     assert.equal(await loadClient(lead, inY.id), null);
     assert.equal((await listClients(leadY)).rows.some((c) => c.id === c1), false);
-    assert.equal((await exportClients(leadY)).some((c) => c.name === "عميل تجربة"), false);
+    assert.equal((await exportClients(leadY)).some((c) => c.name === NAME), false);
     assert.equal((await transferClient(leadY, c1, leadY.id)).ok, false);
     assert.equal((await deleteClient(leadY, c1)).ok, false);
 
@@ -4885,13 +5074,21 @@ async function main() {
     assert.ok((await transferClient(lead, c1, agent2.id)).ok);
     assert.equal(await loadClient(agent1, c1), null, "the old owner no longer sees it");
 
-    // A hold for the client, only by someone who may see it; its note keeps the client's name.
+    // A hold for the client, only by someone who may see it; with no note typed, the note is the client's name.
     assert.equal((await createHold({ account: agent1, unitId: u1, clientNote: null, clientId: c1 })).ok, false);
     const held = await createHold({ account: agent2, unitId: u1, clientNote: null, clientId: c1 });
     assert.ok(held.ok, held.message);
     const hold = await db.unitHold.findFirstOrThrow({ where: { unitId: u1, status: "ACTIVE" }, select: { id: true, clientNote: true } });
-    assert.equal(hold.clientNote, "عميل تجربة");
+    assert.equal(hold.clientNote, NAME);
     assert.ok((await cancelHold(agent2, hold.id)).ok);
+
+    // An issued offer for the client, on the first active plan of the second unit (no discount: limits are 0 by default).
+    const unit2 = await db.unit.findUniqueOrThrow({ where: { id: u2 }, select: { typologyId: true, typology: { select: { projectId: true } } } });
+    const plan = plansForType((await salesPlans(devX, [unit2.typology.projectId])).get(unit2.typology.projectId) ?? [], unit2.typologyId)[0];
+    assert.ok(plan, "the second unit needs an active plan: run npm run db:seed first");
+    const offer = await createOffer(agent2, { unitId: u2, planId: plan.id, client: { id: c1 }, language: "ar", validityDays: 7, discountPct: 0 });
+    if (!offer.ok) throw new Error(offer.message);
+    assert.equal(offer.status, "ISSUED");
 
     // A comparison: another company's units drop out; a colleague can't open it, the lead can.
     assert.deepEqual(await comparisonUnits(leadY, [u1, u2]), []);
@@ -4903,12 +5100,20 @@ async function main() {
 
     // The client's file has a line for each event, written with it.
     const file = await loadClient(agent2, c1);
-    assert.deepEqual(file?.activity.map((a) => a.kind).sort(), ["COMPARISON", "HOLD", "HOLD", "STAGE", "TRANSFER"]);
+    assert.deepEqual(file?.activity.map((a) => a.kind).sort(), ["COMPARISON", "HOLD", "HOLD", "OFFER", "STAGE", "TRANSFER"]);
 
-    // A lead deletes it: the file goes; the hold and the comparison keep their copy, clientId null.
+    // A lead deletes it: a real erasure (decision 1, revised).
     assert.ok((await deleteClient(lead, c1)).ok);
+    assert.equal(await db.client.count({ where: { id: c1 } }), 0);
     assert.equal(await db.clientActivity.count({ where: { clientId: c1 } }), 0);
-    assert.deepEqual(await db.unitHold.findUniqueOrThrow({ where: { id: hold.id }, select: { clientId: true, clientNote: true } }), { clientId: null, clientNote: "عميل تجربة" });
+    const erasedOffer = await db.salesOffer.findUniqueOrThrow({ where: { id: offer.id }, select: { clientId: true, clientName: true, clientPhone: true, clientEmail: true, status: true, pdfUrl: true, snapshot: true } });
+    assert.deepEqual(
+      { ...erasedOffer, snapshot: undefined },
+      { clientId: null, clientName: DELETED_CLIENT_NAME, clientPhone: null, clientEmail: null, status: "CANCELLED", pdfUrl: null, snapshot: undefined },
+      "renamed and cancelled through the cancel path",
+    );
+    assert.deepEqual((erasedOffer.snapshot as { client: unknown }).client, { name: DELETED_CLIENT_NAME, phone: null });
+    assert.deepEqual(await db.unitHold.findUniqueOrThrow({ where: { id: hold.id }, select: { clientId: true, clientNote: true } }), { clientId: null, clientNote: DELETED_CLIENT_NAME });
     assert.equal((await db.comparison.findUniqueOrThrow({ where: { id: comparison.id }, select: { clientId: true } })).clientId, null);
 
     // Deleting a developer still removes its accounts, clients and their lines in one cascade (NO ACTION is checked at the end).
@@ -4917,12 +5122,24 @@ async function main() {
     devY = null;
     assert.equal(await db.client.count({ where: { id: inY.id } }), 0);
 
-    console.log("client-scope OK: agents see only their own clients, leads only their team's, nothing crosses developers; one client per phone; holds, comparisons and deletes behave.");
+    // Nothing of the erased client survives anywhere: its name, its phone (as typed and as a key, local
+    // and international) and its email, searched in every row of every table that ever held them.
+    // (Developer Y's client with the same phone went with Y just above.)
+    const traces = [NAME, PHONE, PHONE.slice(1), phoneKey(PHONE) ?? PHONE, EMAIL];
+    for (const table of ["Client", "ClientActivity", "SalesOffer", "UnitHold", "Comparison"]) {
+      for (const needle of traces) {
+        const [{ n }] = await db.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM "${table}" t WHERE row_to_json(t)::text LIKE $1`, `%${needle}%`);
+        assert.equal(n, 0, `${table} still holds ${needle === EMAIL ? "the email" : needle === NAME ? "the name" : "the phone"}`);
+      }
+    }
+
+    console.log("client-scope OK: agents see only their own clients, leads only their team's, nothing crosses developers; one client per phone; holds, offers and comparisons write the file; deleting a client erases it everywhere.");
   } finally {
     try {
       if (devY) await db.developer.delete({ where: { id: devY } });
       const accounts = { username: { startsWith: tag } };
       await db.comparison.deleteMany({ where: { salesAccount: accounts } });
+      await db.salesOffer.deleteMany({ where: { salesAccount: accounts } });
       await db.unitHold.deleteMany({ where: { OR: [{ salesAccount: accounts }, { releasedBy: accounts }] } });
       await db.client.deleteMany({ where: { owner: accounts } });
       await db.clientActivity.deleteMany({ where: { salesAccount: accounts } });
@@ -4955,7 +5172,7 @@ Expected: clean.
 
 ```bash
 git add scripts/client-scope.ts
-git commit -m "Scope check on a real database: colleagues and other developers can't read or change a client, one client per phone, holds and comparisons write the file, deletes keep the copies"
+git commit -m "Scope check on a real database: colleagues and other developers can't read or change a client, one client per phone, holds, offers and comparisons write the file, deleting a client leaves no name, phone or email in any row"
 ```
 
 ---
@@ -4987,7 +5204,7 @@ In `PAGES.privacy.ar.sections`, insert before the section headed `"8. التعد
             "AqarArena Sales أداة بنقدّمها لفرق مبيعات المطورين. لما سيلز يسجّل عميل، بنحفظ اسمه وموبايله وإيميله لو اتكتب، ومرحلته مع السيلز، ومواعيد المتابعة، والملاحظات، والعروض والحجوزات والمقارنات اللي اتعملتله.",
             "البيانات دي ملك المطور، وAqarArena بتخزّنها بالنيابة عنه بس. بيشوفها السيلز اللي العميل مسجّل عنده وقادة فريق نفس المطور، ومحدش من مطور تاني يقدر يشوفها.",
             "مش بنشارك بيانات العملاء مع أي مطور تاني، ومش بنبيعها، ومش بنستخدمها في أي حاجة غير تشغيل الأداة للمطور ده.",
-            "بنمسح بيانات العميل لو المطور طلب (قائد الفريق يقدر يمسح العميل من الأداة)، وبنمسح كل بيانات عملاء المطور لما حسابه يتقفل. العروض اللي اتبعتت قبل كده بتفضل بالاسم اللي طلعت بيه، زي أي مستند اتبعت. لو انت عميل وعايز تعرف بياناتك أو تمسحها، كلّم المطور اللي اتعاملت معاه، أو تواصل معانا وإحنا نوصّل طلبك.",
+            "بنمسح بيانات العميل لو المطور طلب (قائد الفريق يقدر يمسح العميل من الأداة)، وبنمسح كل بيانات عملاء المطور لما حسابه يتقفل. المسح بيشمل اسم العميل ورقمه وإيميله في كل عروض الأسعار والحجوزات اللي اتعملتله: العروض بتتلغي وبتبقى باسم «عميل محذوف»، وملفات الـ PDF بتاعتها بتتمسح. الرسايل والإيميلات اللي اتبعتت للعميل قبل كده عنده هو، ومش في إيدينا نمسحها. لو انت عميل وعايز تعرف بياناتك أو تمسحها، كلّم المطور اللي اتعاملت معاه، أو تواصل معانا وإحنا نوصّل طلبك.",
           ],
         },
 ```
@@ -5003,7 +5220,7 @@ In `PAGES.privacy.en.sections`, insert before `"8. Changes and contact"` (rename
             "AqarArena Sales is a tool for developers' sales teams. When a salesperson records a client, we store the client's name, mobile number and email if given, their stage with the salesperson, follow-up times, notes, and the offers, holds and comparisons made for them.",
             "This data belongs to the developer; AqarArena only stores it on the developer's behalf. It is seen by the salesperson the client is recorded with and by the team leads of the same developer. No other developer can see it.",
             "We never share client data with another developer, never sell it, and use it for nothing but running the tool for that developer.",
-            "We delete a client's data when the developer asks (a team lead can delete a client in the tool), and all of a developer's client data when its account is closed. Offers already sent keep the name they were issued to, like any document already sent. If you are a client and want to see or delete your data, contact the developer you dealt with, or contact us and we will pass your request on.",
+            "We delete a client's data when the developer asks (a team lead can delete a client in the tool), and all of a developer's client data when its account is closed. Deletion covers the client's name, mobile number and email in every price offer and hold made for them: the offers are cancelled and renamed "Deleted client", and their PDF files are deleted. Messages and emails already sent to the client are in the client's own hands, and beyond our reach. If you are a client and want to see or delete your data, contact the developer you dealt with, or contact us and we will pass your request on.",
           ],
         },
 ```
@@ -5018,7 +5235,7 @@ In `PAGES.terms.ar.sections`, insert after `"4. حسابات المطورين"`,
           bullets: [
             "المطور هو المسؤول عن بيانات العملاء اللي فريقه بيسجّلها في AqarArena Sales، وعن إن عنده أساس قانوني لجمعها وموافقة العملاء لما تكون لازمة. AqarArena بتخزّنها وتشغّلها بالنيابة عنه بس.",
             "البيانات دي بيشوفها فريق مبيعات نفس المطور بس، كل واحد حسب دوره، ومش بتتشارك مع مطورين تانيين ولا بتتباع.",
-            "بنمسحها لو المطور طلب، أو لما حسابه يتقفل.",
+            "بنمسحها لو المطور طلب، أو لما حسابه يتقفل. المسح بيشمل اسم العميل ورقمه وإيميله في عروض الأسعار والحجوزات اللي اتعملتله، والعروض دي بتتلغي.",
             "قائد الفريق بس يقدر يصدّر قايمة العملاء، والمطور مسؤول عن أي نسخة بيصدّرها وعن حمايتها.",
           ],
         },
@@ -5034,7 +5251,7 @@ In `PAGES.terms.en.sections`, insert after `"4. Developer accounts"`, and rename
           bullets: [
             "The developer is responsible for the client data its team records in AqarArena Sales, and for having a lawful basis to collect it and the clients' consent where needed. AqarArena only stores and processes it on the developer's behalf.",
             "This data is seen only by the same developer's sales team, each according to their role. It is never shared with other developers and never sold.",
-            "We delete it when the developer asks, or when its account is closed.",
+            "We delete it when the developer asks, or when its account is closed. Deletion covers the client's name, mobile number and email in the price offers and holds made for them, and those offers are cancelled.",
             "Only a team lead can export the client list, and the developer is responsible for any copy it exports and for keeping it safe.",
           ],
         },
@@ -5066,7 +5283,7 @@ After the `/sales/me` row, add:
 ```markdown
 | `/sales/clients` | Sales («عملائي»; «العملاء» for team leads, with each owner): «متابعات النهارده» (due before the end of today in Cairo, overdue included), clients by stage, search by name, phone or email; one client per phone within a developer («العميل ده مسجّل عند …»); the menu counts today's follow-ups |
 | `/sales/clients/new` | Sales: a new client (details, stage, next follow-up) |
-| `/sales/clients/[id]` | Sales: the client's file: details, stage and next follow-up (Cairo time), notes, the client's offers with their state, and everything done for them newest first (offers, shares, holds, comparisons, notes, stages, transfers); team leads transfer the client to an active colleague or delete it (privacy requests; offers and holds keep the name) |
+| `/sales/clients/[id]` | Sales: the client's file: details, stage and next follow-up (Cairo time), notes, the client's offers with their state, and everything done for them newest first (offers, shares, holds, comparisons, notes, stages, transfers); team leads transfer the client to an active colleague or delete it (privacy requests: a real erasure, `src/lib/sales/client-erasure.ts`; its offers are cancelled and renamed «عميل محذوف» without phone or email, snapshots and PDFs included, and its holds' notes too) |
 | `/sales/clients/export` | Sales: a team lead's CSV of the team's clients (UTF-8 with a BOM for Excel, formula cells neutralised, never cached, 10 an hour) |
 | `/sales/compare` | Sales: 2 to 4 units from the compare tray side by side at today's figures (each plan's down payment and monthly), and a link for the client, optionally on a client's file (30 an hour) |
 | `/sales/comparisons/[id]` | Sales: one comparison, its link and WhatsApp with a ready message (recorded on the client's file) |
@@ -5083,7 +5300,7 @@ In the `npm test` row, add `clients, comparisons, team figures and CSV` to the l
 In "How the code is organised", add:
 
 ```markdown
-- `src/lib/sales/clients.ts`, `src/lib/sales/client-service.ts`, `src/lib/sales/scope.ts` — clients. A client belongs to one developer and one salesperson: agents see their own, team leads the team's (`salesClientWhere`); nothing crosses developers. One client per phone within a developer: `phoneKey` makes 01…, +20 1… and 0020… one number, and the partial unique index `Client_developerId_phoneKey_key`, written by hand in the `sales_clients` migration (Prisma can't describe it), guarantees it: never drop it. Follow-ups are on Cairo's clock (`src/lib/sales/cairo-time.ts`, which handles Egypt's midnight clock changes).
+- `src/lib/sales/clients.ts`, `src/lib/sales/client-service.ts`, `src/lib/sales/scope.ts` — clients. A client belongs to one developer and one salesperson: agents see their own, team leads the team's (`salesClientWhere`); nothing crosses developers. One client per phone within a developer: `phoneKey` makes 01…, +20 1… and 0020… one number, and the partial unique index `Client_developerId_phoneKey_key`, written by hand in the `sales_clients` migration (Prisma can't describe it), guarantees it: never drop it. Follow-ups are on Cairo's clock (`src/lib/sales/cairo-time.ts`, which handles Egypt's midnight clock changes). Deleting a client (`src/lib/sales/client-erasure.ts`, team leads only) is a real erasure in one transaction: its offers are cancelled through `cancelOfferTx` (PDF blobs deleted after the commit) and renamed «عميل محذوف» without phone or email, snapshot included (`eraseSnapshotClient`); its holds' notes become «عميل محذوف»; comparisons hold no client data and only lose the link. Any new table or snapshot that copies a client's name, phone or email must be added there and to the search at the end of `scripts/client-scope.ts`.
 - `src/lib/sales/client-activity.ts`, `src/lib/sales/activity-log.ts` — a client's file. `logActivity` is the only writer of `ClientActivity`, always inside the transaction of the event (offer issued, pending, approved, rejected, cancelled or shared; hold placed, confirmed or ended in any way, through `endHolds` in `hold-service.ts`; comparison made or sent; note; stage; transfer). Lines are stored as text, so they read the same later.
 - `src/lib/sales/comparison.ts`, `src/lib/sales/comparison-service.ts`, `src/components/sales/compare-tray.tsx` — comparisons: a tray in the browser (localStorage, memory when it is blocked), 2 to 4 units of the developer's inventory, a frozen snapshot with each plan's figures from `catalog/payment.ts`, and `/c/[token]`, which reads only each unit's availability live. The CHECK `Comparison_units_count` keeps 2 to 4 units.
 - `scripts/client-scope.ts` — the scope rules checked against a local database with the real services (run it with `node --conditions=react-server --env-file=.env --import tsx scripts/client-scope.ts`).
@@ -5114,7 +5331,7 @@ git commit -m "Docs: AqarArena Sales clients, follow-ups, comparisons, the team 
 - [ ] **Step 1: Automated checks**
 
 Run, one after another: `npm run lint && npm run typecheck && npm test && npm run build`
-Expected: lint and types clean; every test passes (the new files: `cairo-time`, `clients`, `client-activity`, `comparison`, `team`, `csv`, plus the extended `format`, `scope`, `hold-errors`, `offers`, `offer-token` tests); the build lists `/sales/clients`, `/sales/clients/new`, `/sales/clients/[id]`, `/sales/clients/export`, `/sales/compare`, `/sales/comparisons/[id]`, `/sales/team` and `/c/[token]`.
+Expected: lint and types clean; every test passes (the new files: `cairo-time`, `clients`, `client-activity`, `comparison`, `team`, `csv`, plus the extended `format`, `scope`, `hold-errors`, `offers`, `offer-token`, `offer-snapshot` tests); the build lists `/sales/clients`, `/sales/clients/new`, `/sales/clients/[id]`, `/sales/clients/export`, `/sales/compare`, `/sales/comparisons/[id]`, `/sales/team` and `/c/[token]`.
 
 Then: `npx prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --script` prints `-- This is an empty migration.`, and `git diff main --stat -- prisma/migrations` shows only the new `sales_clients` folder (no edited migration). Check the new migration has no `DROP` and no `ALTER COLUMN … TYPE`: `grep -nE "DROP|ALTER COLUMN" prisma/migrations/*_sales_clients/migration.sql` prints nothing.
 
@@ -5138,7 +5355,7 @@ The app's Browser pane doesn't hydrate admin and Sales forms when it is hidden, 
 1. **Clients:** `x-agent1` adds a client with phone `01012345678` and a follow-up an hour from now → «متابعات النهارده» lists it and the menu shows «عملائي ١»; `x-agent2` adding `+20 101 234 5678` gets «العميل ده مسجّل عند x-agent1» under the phone; `x-agent1` adding it again gets «… عندك بالفعل»; `y-lead` can add the same phone for Y. A follow-up tomorrow at 00:30 Cairo time is not in today's list; one yesterday shows «متأخرة».
 2. **Scope:** `x-agent2` opening `x-agent1`'s client by its address gets the not-found page; posting `updateClientStatusAction` for it by hand answers «العميل ده مش موجود»; `x-lead` sees the client with its owner; `y-lead` gets not found and an empty list of X's clients; `/sales/team` as `x-agent1` is not found and has no menu link.
 3. **The file:** a stage change, a note, a hold for the client (cancelled, then another confirmed), an offer for the client from the new-offer form (picked from the list), its WhatsApp tap, a 3% offer waiting and `x-lead` approving it, a cancel: each adds one line, newest first, the offer lines linked. A hold left to run out (set its `expiresAt` in the past in Prisma Studio, then open the unit) adds «… خلص وقته من غير تأكيد».
-4. **Transfer and delete:** `x-lead` transfers the client to `x-agent2` (only X's active salespeople are offered; a disabled account isn't) → `x-agent1` no longer sees it; `x-lead` deletes it after the confirm → «العميل اتمسح ✓», the file is gone, its offer still says the client's name, the hold's note keeps it.
+4. **Transfer and delete:** `x-lead` transfers the client to `x-agent2` (only X's active salespeople are offered; a disabled account isn't) → `x-agent1` no longer sees it; `x-lead` deletes it after the confirm → «العميل اتمسح ✓ …», the file is gone; its offers are «اتلغى» and named «عميل محذوف» with no phone or email (the share screen is gone; `/o/<token>` shows the cancelled banner and «عميل محذوف» on the cover, in Arabic and English); its hold's note is «عميل محذوف»; with `OFFER_PDF=on` and a test Blob store (only if the user gives one), the issued offer's PDF blob is deleted after the commit. In Prisma Studio or `psql`, search every table for the client's name, phone and email: nothing.
 5. **Compare tray:** ＋ on three search rows and «إضافة للمقارنة» on a unit page → «٣ وحدات للمقارنة»; a fifth is refused; the tray survives a reload and follows in a second tab; with site storage blocked it works for the visit without errors.
 6. **Comparison:** «قارن» → the units side by side; each plan's down payment equals the unit page's calculator; «شيل» drops a unit; the link made for a client → «الرابط جاهز ✓», the tray is empty, the client's file has the line; WhatsApp's `href` is `https://wa.me/20…?text=…` (read it, don't follow it) and tapping it adds one line once; `?u=` with a unit of Y shows only X's units and the notice.
 7. **`/c/[token]`:** the client's page at 360 px and 1280 px shows the snapshot with the date and the salesperson's contact; mark one unit sold in the portal → its «الوحدة دي مبقتش متاحة» badge and the banner; raise a unit's price → the page's price doesn't change. `curl -sI` shows `X-Robots-Tag: noindex, nofollow` and `Cache-Control: private, no-store`; `/c/x` is a 404 from the proxy (not a redirect to `/ar`); `/robots.txt` disallows `/c/`.
@@ -5161,6 +5378,7 @@ Run the `code-review` skill on the branch diff against `main` and fix what it co
 - Before launch: the **legal review** of the client-data clauses (spec 9 and 12; roadmap item), and `scripts/client-scope.ts` once on a real PostgreSQL on a local machine (roadmap item).
 - After deploy: open `/c/<a real token>` and check its headers (`noindex`, `private, no-store`); `/c/x` is 404.
 - The partial unique index `Client_developerId_phoneKey_key` and the CHECK `Comparison_units_count` must never be dropped (README).
+- Deleting a client is a real erasure (offers cancelled and renamed «عميل محذوف» without phone or email, snapshots and PDF blobs included; holds' notes too); `scripts/client-scope.ts` proves no name, phone or email survives in any row. Say so in the PR, since phase 3 offers are now cancelled by it.
 
 - [ ] **Step 7: Hand-off**
 

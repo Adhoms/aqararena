@@ -68,7 +68,10 @@ const clientUnique = (constraint?: { index: string } | { fields: string[] }, tab
 
 test("a second client with the same phone in one developer is told apart from other unique errors", () => {
   assert.equal(isClientPhoneClash(clientUnique({ index: "Client_developerId_phoneKey_key" })), true);
-  assert.equal(isClientPhoneClash(clientUnique({ fields: ["developerId", "phoneKey"] })), true);
+  // Named by fields only, as @prisma/adapter-pg reads them from Postgres's detail: Key ("developerId", "phoneKey")=(…).
+  assert.equal(isClientPhoneClash(clientUnique({ fields: ['"developerId"', '"phoneKey"'] })), true);
+  assert.equal(isClientPhoneClash(clientUnique({ fields: ["developerId", "phoneKey"] })), true, "unquoted, should a version drop the quotes");
+  assert.equal(isClientPhoneClash(clientUnique({ fields: ['"id"'] })), false);
   assert.equal(isClientPhoneClash(clientUnique(undefined)), true, "unnamed, on the Client table");
   assert.equal(isClientPhoneClash(clientUnique({ index: "SalesOffer_token_key" }, "SalesOffer")), false);
   assert.equal(isClientPhoneClash(unique({ index: "UnitHold_unitId_active_key" })), false);

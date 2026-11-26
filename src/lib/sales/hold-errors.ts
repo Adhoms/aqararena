@@ -47,6 +47,7 @@ export function isClientPhoneClash(e: unknown) {
   const cause = (e.meta as { driverAdapterError?: { cause?: Cause } } | undefined)?.driverAdapterError?.cause;
   const constraint = cause?.constraint;
   if (constraint?.index !== undefined) return constraint.index === "Client_developerId_phoneKey_key";
-  if (Array.isArray(constraint?.fields)) return constraint.fields.includes("phoneKey");
+  // The adapter reads fields from Postgres's detail, Key ("developerId", "phoneKey")=(…): quoted.
+  if (Array.isArray(constraint?.fields)) return constraint.fields.some((f) => typeof f === "string" && f.replace(/"/g, "") === "phoneKey");
   return cause?.table === "Client";
 }

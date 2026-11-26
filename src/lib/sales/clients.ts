@@ -34,6 +34,9 @@ export const canDeleteClient = canTransferClient;
 /** Only a team lead exports the team's clients (spec section 9). */
 export const canExportClients = (actor: ClientActor) => actor.role === "LEAD";
 
+/** What an erased client's offers and holds say instead of the client's name (decision 1, revised). */
+export const DELETED_CLIENT_NAME = "عميل محذوف";
+
 /** A phone typed for a new client that is already someone's in the team. Within one developer only. */
 export const registeredWith = (owner: string, mine: boolean) => (mine ? "العميل ده مسجّل عندك بالفعل، اختاره من عملائك" : `العميل ده مسجّل عند ${owner}`);
 

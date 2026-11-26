@@ -14,6 +14,7 @@ import { approveOffer, cancelOffer, createOffer, loadOffer, recordShare, type Sh
 import { readOfferForm, type OfferActor } from "@/lib/sales/offers";
 import { PdfBusyError } from "@/lib/sales/pdf";
 import { offerMessage } from "@/lib/sales/share";
+import { salesClientWhere } from "@/lib/sales/scope";
 import { requireSales, type SalesUser } from "@/lib/sales/session";
 
 // Each action re-reads the session (requireSales signs out a disabled account) and hands the offer
@@ -144,6 +145,8 @@ export async function emailOfferAction(_: FormState, data: FormData): Promise<Fo
   console.info("[offer-email]", { developer: me.developer.id, offer: offer.id, domain: to.slice(to.lastIndexOf("@") + 1).toLowerCase() });
   await recordShare(actor(me), offer.id, "EMAIL");
   await db.salesOffer.updateMany({ where: { id: offer.id, salesAccountId: me.id, developerId: me.developer.id }, data: { clientEmail: to } });
+  // The client's file gets the address too, if it had none (scoped like every client write).
+  if (offer.client) await db.client.updateMany({ where: { id: offer.client.id, ...salesClientWhere(actor(me)), email: null }, data: { email: to } });
   revalidatePath(`/sales/offers/${offer.id}`);
   return { ok: true, message: pdf ? `اتبعت ✓ لـ ${to} والـ PDF مرفق` : `اتبعت ✓ لـ ${to} برابط العرض` };
 }

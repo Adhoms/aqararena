@@ -1,5 +1,5 @@
 import type { FormReader } from "@/lib/admin/form";
-import { isDialable, normalizePhone } from "./fields";
+import { OFFER_CLIENT_FIELDS, readClientFields, type ClientChoice } from "./clients";
 
 // Price-offer rules (spec sections 4, 5.4 and 7) as pure functions, so they are unit-tested: the
 // developer's settings, the discount each role may give, who may see, share, approve or cancel an
@@ -143,24 +143,23 @@ export function readOfferSettings(f: FormReader) {
   return { offerValidityDays: offerValidityDays ?? DEFAULT_OFFER_VALIDITY, agentDiscountPct, leadDiscountPct };
 }
 
-/** The new-offer form. The unit, plan and limits are checked by the service against the database. */
+/**
+ * The new-offer form. The client is one of mine (clientId) or a new one typed in the same form (phase-4
+ * decision 3); the unit, plan, client and limits are checked by the service against the database.
+ */
 export function readOfferForm(f: FormReader) {
   const unitId = f.id("unitId");
   if (!unitId) f.errors.unitId = "الوحدة مش معروفة، افتح العرض من صفحة الوحدة";
   const planId = f.id("planId");
   if (!planId) f.errors.planId = "اختار خطة السداد";
-  const clientName = f.requiredText("clientName", 100);
-  const rawPhone = f.text("clientPhone", { max: 40 });
-  const clientPhone = rawPhone ? normalizePhone(rawPhone) : null;
-  if (clientPhone && !isDialable(clientPhone)) f.errors.clientPhone = "اكتب رقم موبايل كامل";
-  const clientEmail = f.text("clientEmail", { max: 200 });
-  if (clientEmail && !/^\S+@\S+\.\S+$/.test(clientEmail)) f.errors.clientEmail = "بريد إلكتروني غير صالح";
+  const typedClient = f.raw("clientId");
+  const clientId = typedClient ? f.id("clientId") : null;
+  if (typedClient && !clientId) f.errors.clientId = "اختار العميل من القايمة";
+  const client: ClientChoice = typedClient ? { id: clientId ?? "" } : { new: readClientFields(f, OFFER_CLIENT_FIELDS) };
   return {
     unitId,
     planId,
-    clientName,
-    clientPhone,
-    clientEmail,
+    client,
     language: f.oneOf("language", OFFER_LANGUAGES, { required: true }) ?? "ar",
     validityDays: readValidity(f, "validityDays") ?? DEFAULT_OFFER_VALIDITY,
     discountPct: readDiscount(f, "discountPct") ?? 0,

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { FormReader } from "@/lib/admin/form";
 import {
   canDeleteClient,
+  DELETED_CLIENT_NAME,
   canEditClient,
   canExportClients,
   canSeeClient,
@@ -124,4 +125,8 @@ test("a follow-up is overdue, today (until Cairo's midnight) or later", () => {
 test("a phone already in the team says whose client it is", () => {
   assert.equal(registeredWith("سارة", false), "العميل ده مسجّل عند سارة");
   assert.match(registeredWith("أحمد", true), /عندك/);
+});
+
+test("an erased client is named «عميل محذوف» wherever it was", () => {
+  assert.equal(DELETED_CLIENT_NAME, "عميل محذوف");
 });

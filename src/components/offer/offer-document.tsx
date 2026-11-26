@@ -1,5 +1,6 @@
 import { LogoMark } from "@/components/brand-mark";
 import { fill, telHref, websiteHref, whatsappHref } from "@/lib/format";
+import { DELETED_CLIENT_NAME } from "@/lib/sales/clients";
 import type { PublicOffer } from "@/lib/sales/offer-service";
 import { offerCtx, type OfferCtx } from "./context";
 import { PrintOffer } from "./print-offer";
@@ -82,7 +83,7 @@ function CoverSheet({ ctx, banner }: { ctx: OfferCtx; banner: string | null }) {
           </p>
           <div className="mt-[1.4cqw] flex flex-col gap-[0.3cqw]">
             <span className="t-sm text-on-dark-muted">{c.preparedFor}</span>
-            <span className="t-lg font-medium">{snap.client.name}</span>
+            <span className="t-lg font-medium">{snap.client.name === DELETED_CLIENT_NAME ? c.deletedClient : snap.client.name}</span>
           </div>
         </div>
         <dl className="m-0 flex flex-wrap gap-x-[5cqw] gap-y-[1.2cqw]">

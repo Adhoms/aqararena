@@ -5,6 +5,7 @@ import { AdminForm } from "@/components/admin/admin-form";
 import { createOfferAction } from "@/app/sales/offer-actions";
 import { Money } from "./money";
 import type { Currency } from "@/lib/property";
+import type { ClientOption } from "@/lib/sales/client-service";
 import { DISCOUNT_CAP, OFFER_VALIDITY_MAX, OFFER_VALIDITY_MIN, discountDecision, parsePct, type DiscountLimits, type OfferActor } from "@/lib/sales/offers";
 
 type PlanOption = { id: string; label: string };
@@ -48,6 +49,7 @@ export function OfferForm({
   role,
   price,
   currency,
+  clients,
 }: {
   unitId: string;
   plans: PlanOption[];
@@ -56,9 +58,11 @@ export function OfferForm({
   role: OfferActor["role"];
   price: number;
   currency: Currency;
+  clients: ClientOption[];
 }) {
   const ids = useId();
   const [discount, setDiscount] = useState("");
+  const [clientId, setClientId] = useState("");
   const typed = discount.trim();
   const parsed = typed ? parsePct(typed) : null;
   const value = parsed?.value ?? 0;
@@ -101,17 +105,46 @@ export function OfferForm({
 
       <fieldset className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
         <legend className="mb-3 p-0 font-display text-lg">العميل</legend>
-        <Field name="clientName" id={`${ids}-clientName`} label="اسم العميل *" hint="بيظهر على غلاف العرض" hintId={`${ids}-name`}>
-          <input id={`${ids}-clientName`} name="clientName" maxLength={100} autoComplete="off" aria-describedby={`${ids}-name`} className={input} />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field name="clientPhone" id={`${ids}-clientPhone`} label="موبايل العميل" hint="لو كتبته، الواتساب هيفتح على رقمه على طول" hintId={`${ids}-phone`}>
-            <input id={`${ids}-clientPhone`} name="clientPhone" type="tel" dir="ltr" maxLength={40} autoComplete="off" aria-describedby={`${ids}-phone`} className={input} />
+        {clients.length > 0 && (
+          <Field name="clientId" id={`${ids}-clientId`} label="العميل *" hint="اختار من عملائك، أو سجّل عميل جديد هنا." hintId={`${ids}-client`}>
+            <select
+              id={`${ids}-clientId`}
+              name="clientId"
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+              aria-describedby={`${ids}-client`}
+              className={input}
+            >
+              <option value="">عميل جديد</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.phone ? `${c.name} · \u2068${c.phone}\u2069` : c.name}
+                </option>
+              ))}
+            </select>
           </Field>
-          <Field name="clientEmail" id={`${ids}-clientEmail`} label="إيميل العميل" hint="اختياري، عشان تبعتله العرض بالإيميل" hintId={`${ids}-email`}>
-            <input id={`${ids}-clientEmail`} name="clientEmail" type="email" dir="ltr" maxLength={200} autoComplete="off" aria-describedby={`${ids}-email`} className={input} />
-          </Field>
-        </div>
+        )}
+        {clientId === "" && (
+          <>
+            <Field name="clientName" id={`${ids}-clientName`} label="اسم العميل *" hint="بيظهر على غلاف العرض، وبيتسجّل في عملائك" hintId={`${ids}-name`}>
+              <input id={`${ids}-clientName`} name="clientName" maxLength={100} autoComplete="off" aria-describedby={`${ids}-name`} className={input} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                name="clientPhone"
+                id={`${ids}-clientPhone`}
+                label="موبايل العميل"
+                hint="لو الرقم لعميل من عملائك، العرض هيتسجّل عليه. ولو لعميل زميل، مش هينفع. الرقم اللي برّه مصر اكتبه بكود البلد بعد +. والواتساب هيفتح على الرقم على طول."
+                hintId={`${ids}-phone`}
+              >
+                <input id={`${ids}-clientPhone`} name="clientPhone" type="tel" dir="ltr" maxLength={40} autoComplete="off" aria-describedby={`${ids}-phone`} className={input} />
+              </Field>
+              <Field name="clientEmail" id={`${ids}-clientEmail`} label="إيميل العميل" hint="اختياري، عشان تبعتله العرض بالإيميل" hintId={`${ids}-email`}>
+                <input id={`${ids}-clientEmail`} name="clientEmail" type="email" dir="ltr" maxLength={200} autoComplete="off" aria-describedby={`${ids}-email`} className={input} />
+              </Field>
+            </div>
+          </>
+        )}
       </fieldset>
 
       <div aria-hidden="true" className="border-t border-divider" />

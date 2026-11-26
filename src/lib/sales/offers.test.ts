@@ -119,25 +119,30 @@ test("developer settings: validity 1 to 30 days, discounts 0 to 20, the agent's 
   assert.match(decimals.errors.agentDiscountPct, /رقمين/);
 });
 
-test("the new-offer form", () => {
+test("the new-offer form: a new client typed in it, or one of my clients", () => {
   const f = form({ unitId: "cunit0000000000001", planId: "cplan0000000000001", clientName: "أحمد علي", clientPhone: "٠١٠١٢٣٤٥٦٧٨", language: "en", validityDays: "5", discountPct: "" });
   assert.deepEqual(readOfferForm(f), {
     unitId: "cunit0000000000001",
     planId: "cplan0000000000001",
-    clientName: "أحمد علي",
-    clientPhone: "01012345678",
-    clientEmail: null,
+    client: { new: { name: "أحمد علي", phone: "01012345678", phoneKey: "201012345678", email: null } },
     language: "en",
     validityDays: 5,
     discountPct: 0,
   });
   assert.equal(f.ok, true);
+  // A client picked from the list: the new-client fields are not read (the form hides them).
+  const picked = form({ unitId: "cunit0000000000001", planId: "cplan0000000000001", clientId: "cclient00000000001", clientName: "", language: "ar", validityDays: "7" });
+  assert.deepEqual(readOfferForm(picked).client, { id: "cclient00000000001" });
+  assert.equal(picked.ok, true);
   const bad = form({ clientName: "", clientPhone: "12", clientEmail: "x@", language: "fr", validityDays: "40", discountPct: "3" });
   readOfferForm(bad);
   assert.deepEqual(Object.keys(bad.errors).sort(), ["clientEmail", "clientName", "clientPhone", "language", "planId", "unitId", "validityDays"]);
   const badUnit = form({ unitId: "../x", planId: "cplan0000000000001", clientName: "x", language: "ar", validityDays: "7" });
   readOfferForm(badUnit);
   assert.deepEqual(Object.keys(badUnit.errors), ["unitId"]);
+  const badClient = form({ unitId: "cunit0000000000001", planId: "cplan0000000000001", clientId: "../x", language: "ar", validityDays: "7" });
+  readOfferForm(badClient);
+  assert.deepEqual(Object.keys(badClient.errors), ["clientId"]);
 });
 
 test("a percentage as typed: Western or Arabic-Indic digits, a dot or the Arabic decimal separator", () => {

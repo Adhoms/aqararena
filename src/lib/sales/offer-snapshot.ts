@@ -1,5 +1,6 @@
 import type { Schedule } from "@/lib/catalog/schedule";
 import type { Currency, InstallmentFrequency } from "@/lib/property";
+import { DELETED_CLIENT_NAME } from "./clients";
 
 // Everything an offer prints, as of issue (spec 7: "the offer keeps its numbers"). Stored as JSON on
 // SalesOffer.snapshot; /o/[token], the PDF, the share message and the email read only this. Dates of
@@ -79,4 +80,13 @@ export function asSnapshot(json: unknown): OfferSnapshot | null {
   if (s.v !== SNAPSHOT_VERSION || typeof s.listPrice !== "number" || typeof s.price !== "number") return null;
   if (!s.schedule || !Array.isArray(s.schedule.rows) || !s.plan || typeof s.plan.fingerprint !== "string") return null;
   return s as OfferSnapshot;
+}
+
+/**
+ * A stored snapshot with its client erased (a privacy request): the name becomes «عميل محذوف», the phone
+ * goes; everything else stays as issued. Works on any stored shape, readable by asSnapshot or not.
+ */
+export function eraseSnapshotClient(json: unknown): unknown {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return json;
+  return { ...(json as Record<string, unknown>), client: { name: DELETED_CLIENT_NAME, phone: null } };
 }

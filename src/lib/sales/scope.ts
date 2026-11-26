@@ -43,3 +43,40 @@ export const holdInSales = (h: HoldScopeFacts) => h.holderDeveloperId === h.unit
  */
 export const projectLeavesSales = (before: { developer: string; published: boolean }, after: { developer: string; published?: boolean }) =>
   after.developer !== before.developer || (after.published ?? before.published) === false;
+
+/** The signed-in salesperson, as the scope rules need them (the same shape as HoldActor and OfferActor). */
+export type ScopeActor = { id: string; role: "AGENT" | "LEAD"; developerId: string };
+
+/**
+ * Clients `me` may read or change (spec section 3): an agent their own, a team lead every client of the
+ * team. Always one developer's, owned by one of its own salespeople: nothing crosses developers.
+ */
+export function salesClientWhere(me: ScopeActor): Prisma.ClientWhereInput {
+  const team: Prisma.ClientWhereInput = { developerId: me.developerId, owner: { developerId: me.developerId } };
+  return me.role === "LEAD" ? team : { ...team, ownerId: me.id };
+}
+
+/**
+ * Every client of `developerId`'s team, whoever owns it. Only for the one-client-per-phone check (a phone
+ * typed for a new client is looked up across the team, to say whose client it is); lists, pages and
+ * actions use salesClientWhere.
+ */
+export function teamClientWhere(developerId: string): Prisma.ClientWhereInput {
+  return { developerId, owner: { developerId } };
+}
+
+/** Comparisons `me` may open in Sales: an agent their own, a team lead the team's. */
+export function salesComparisonWhere(me: ScopeActor): Prisma.ComparisonWhereInput {
+  const team: Prisma.ComparisonWhereInput = { developerId: me.developerId, salesAccount: { developerId: me.developerId } };
+  return me.role === "LEAD" ? team : { ...team, salesAccountId: me.id };
+}
+
+/** Holds made by `developerId`'s own salespeople, live or not (the team page's figures). */
+export function teamHoldWhere(developerId: string): Prisma.UnitHoldWhereInput {
+  return { salesAccount: { developerId } };
+}
+
+/** Who a team lead may hand a client to: an active salesperson of the same developer. */
+export function transferTargetWhere(developerId: string): Prisma.SalesAccountWhereInput {
+  return { developerId, status: "ACTIVE" };
+}

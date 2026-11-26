@@ -28,6 +28,12 @@ export function isBusy(e: unknown) {
   return code === "55P03" || code === "40P01";
 }
 
+/** A deadlock (40P01, Prisma P2034): Postgres aborted this side, and running it once more usually succeeds. */
+export function isDeadlock(e: unknown) {
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034") return true;
+  return pgCode(e) === "40P01";
+}
+
 /** True when `e` is a second ACTIVE hold refused by "UnitHold_unitId_active_key". When the adapter
  *  doesn't say which index refused it, any unique violation on a hold insert counts. */
 export function isActiveHoldClash(e: unknown) {

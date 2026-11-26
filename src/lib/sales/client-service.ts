@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { logActivity } from "./activity-log";
 import { cairoDayEnd } from "./cairo-time";
+import { CLIENT_GONE, lockClient } from "./client-lock";
 import {
   CLIENT_STAGES,
   canDeleteClient,
@@ -10,6 +11,7 @@ import {
   canExportClients,
   canTransferClient,
   registeredWith,
+  typedPhoneMatch,
   type ClientActor,
   type ClientChoice,
   type ClientStageValue,
@@ -31,7 +33,7 @@ type Tx = Prisma.TransactionClient;
 export type ActionResult = { ok: boolean; message: string };
 export type CreateResult = { ok: true; id: string } | { ok: false; message: string; field?: "phone" };
 
-const GONE = { ok: false, message: "العميل ده مش موجود" } as const;
+const GONE = { ok: false, message: CLIENT_GONE } as const;
 /** How many clients a list shows; the page says so when it hits it. */
 export const CLIENT_LIST_LIMIT = 200;
 /** How many lines of a client's file the page shows, newest first. */
@@ -55,15 +57,11 @@ export const clientRowSelect = {
 export type ClientRow = Prisma.ClientGetPayload<{ select: typeof clientRowSelect }>;
 export type ClientOption = { id: string; name: string; phone: string | null };
 
-/** Locks a client's row until the transaction ends: KEY SHARE to point at it, UPDATE to change it. */
-const lockClient = (tx: Tx, id: string, mode: "KEY SHARE" | "UPDATE") =>
-  mode === "UPDATE" ? tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${id} FOR UPDATE` : tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${id} FOR KEY SHARE`;
-
 /** The team's client with this phone, if any (decision 2: within one developer only). */
 function phoneOwner(client: Client | Tx, me: ClientActor, phoneKey: string, exceptId?: string) {
   return client.client.findFirst({
     where: { ...teamClientWhere(me), phoneKey, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
-    select: { id: true, name: true, phone: true, email: true, ownerId: true, owner: { select: { nameAr: true } } },
+    select: { id: true, ownerId: true, developerId: true, owner: { select: { nameAr: true } } },
   });
 }
 
@@ -200,14 +198,13 @@ export async function updateClient(me: ClientActor, id: string, input: NewClient
 /** The stage and next follow-up. A new stage writes a STAGE line, in the same transaction. */
 export async function updateClientStatus(me: ClientActor, id: string, s: { stage: ClientStageValue; nextFollowUpAt: Date | null }): Promise<ActionResult> {
   return db.$transaction(async (tx): Promise<ActionResult> => {
-    const found = await tx.client.findFirst({ where: { id, ...salesClientWhere(me) }, select: { id: true } });
+    // Locked, then read through the scope: two changes at once each log the stage they really changed from.
+    if (!(await lockClient(tx, me.developerId, id, "UPDATE"))) return GONE;
+    const found = await tx.client.findFirst({ where: { id, ...salesClientWhere(me) }, select: { id: true, stage: true } });
     if (!found) return GONE;
-    // Locked, then read: two changes at once each log the stage they really changed from.
-    await lockClient(tx, found.id, "UPDATE");
-    const before = await tx.client.findUniqueOrThrow({ where: { id: found.id }, select: { stage: true } });
     await tx.client.update({ where: { id: found.id }, data: { stage: s.stage, nextFollowUpAt: s.nextFollowUpAt } });
-    if (before.stage !== s.stage) {
-      await logActivity(tx, me.developerId, [{ clientId: found.id, salesAccountId: me.id, event: { type: "STAGE", from: before.stage, to: s.stage } }]);
+    if (found.stage !== s.stage) {
+      await logActivity(tx, me.developerId, [{ clientId: found.id, salesAccountId: me.id, event: { type: "STAGE", from: found.stage, to: s.stage } }]);
     }
     return { ok: true, message: "اتحفظ ✓" };
   }, TX_OPTIONS);
@@ -216,6 +213,7 @@ export async function updateClientStatus(me: ClientActor, id: string, s: { stage
 /** A dated note on the client's file. */
 export async function addClientNote(me: ClientActor, id: string, text: string): Promise<ActionResult> {
   return db.$transaction(async (tx): Promise<ActionResult> => {
+    if (!(await lockClient(tx, me.developerId, id, "UPDATE"))) return GONE;
     const found = await tx.client.findFirst({ where: { id, ...salesClientWhere(me) }, select: { id: true } });
     if (!found) return GONE;
     await logActivity(tx, me.developerId, [{ clientId: found.id, salesAccountId: me.id, event: { type: "NOTE", text } }]);
@@ -229,16 +227,14 @@ export async function addClientNote(me: ClientActor, id: string, text: string): 
 export async function transferClient(lead: ClientActor, id: string, toId: string): Promise<ActionResult> {
   if (lead.role !== "LEAD") return GONE;
   return db.$transaction(async (tx): Promise<ActionResult> => {
-    const found = await tx.client.findFirst({ where: { id, ...salesClientWhere(lead) }, select: { id: true } });
-    if (!found) return GONE;
-    await lockClient(tx, found.id, "UPDATE");
-    const current = await tx.client.findUniqueOrThrow({ where: { id: found.id }, select: { ownerId: true, developerId: true, owner: { select: { nameAr: true } } } });
-    if (!canTransferClient(lead, current)) return GONE;
+    if (!(await lockClient(tx, lead.developerId, id, "UPDATE"))) return GONE;
+    const current = await tx.client.findFirst({ where: { id, ...salesClientWhere(lead) }, select: { id: true, ownerId: true, developerId: true, owner: { select: { nameAr: true } } } });
+    if (!current || !canTransferClient(lead, current)) return GONE;
     const target = await tx.salesAccount.findFirst({ where: { id: toId, ...transferTargetWhere(lead) }, select: { id: true, nameAr: true } });
     if (!target) return { ok: false, message: "اختار سيلز شغّال من فريقك" };
     if (target.id === current.ownerId) return { ok: false, message: `العميل عند ${target.nameAr} بالفعل` };
-    await tx.client.update({ where: { id: found.id }, data: { ownerId: target.id } });
-    await logActivity(tx, lead.developerId, [{ clientId: found.id, salesAccountId: lead.id, event: { type: "TRANSFER", from: current.owner.nameAr, to: target.nameAr } }]);
+    await tx.client.update({ where: { id: current.id }, data: { ownerId: target.id } });
+    await logActivity(tx, lead.developerId, [{ clientId: current.id, salesAccountId: lead.id, event: { type: "TRANSFER", from: current.owner.nameAr, to: target.nameAr } }]);
     return { ok: true, message: `العميل اتنقل لـ ${target.nameAr} ✓` };
   }, TX_OPTIONS);
 }
@@ -278,27 +274,31 @@ const pickedSelect = { id: true, name: true, phone: true, email: true } satisfie
 
 /**
  * Who an offer, a hold or a comparison is for, inside its transaction (decision 3): one `me` may see, by
- * id; or a new one typed in the form. A typed phone that is already my client reuses that client (an
- * email typed now fills in one it lacked; the client keeps its saved name); a colleague's is refused
- * with whose it is; otherwise the client is created as mine. The row stays key-share locked until the
- * transaction ends, so a team lead deleting it waits. A clash with the phone index aborts the
+ * id; or a new one typed in the form. A typed phone that is already a client `me` may use (typedPhoneMatch:
+ * an agent their own, a team lead any of the team's, as by id) reuses that client: it keeps its saved
+ * name, and an email typed now fills in one my own client lacked. A colleague's is refused for an agent,
+ * with whose it is; otherwise the client is created as mine. The row is key-share locked first and then
+ * read through the scope, and stays locked until the transaction ends, so a team lead deleting it waits;
+ * one deleted a moment earlier answers «العميل ده مش موجود». A clash with the phone index aborts the
  * transaction: the caller answers it with phoneTakenMessage.
  */
 export async function pickClient(tx: Tx, me: ClientActor, choice: ClientChoice): Promise<{ ok: true; client: PickedClient } | { ok: false; message: string }> {
   if ("id" in choice) {
+    if (!(await lockClient(tx, me.developerId, choice.id, "KEY SHARE"))) return GONE;
     const found = await tx.client.findFirst({ where: { id: choice.id, ...salesClientWhere(me) }, select: pickedSelect });
-    if (!found) return GONE;
-    await lockClient(tx, found.id, "KEY SHARE");
-    return { ok: true, client: found };
+    return found ? { ok: true, client: found } : GONE;
   }
   const typed = choice.new;
   if (typed.phoneKey) {
     const taken = await phoneOwner(tx, me, typed.phoneKey);
-    if (taken && taken.ownerId !== me.id) return { ok: false, message: registeredWith(taken.owner.nameAr, false) };
     if (taken) {
-      await lockClient(tx, taken.id, "KEY SHARE");
-      if (typed.email && !taken.email) await tx.client.update({ where: { id: taken.id }, data: { email: typed.email } });
-      return { ok: true, client: { id: taken.id, name: taken.name, phone: taken.phone, email: taken.email ?? typed.email } };
+      const match = typedPhoneMatch(me, { ownerId: taken.ownerId, developerId: taken.developerId, ownerName: taken.owner.nameAr });
+      if (!match.reuse) return { ok: false, message: match.message };
+      if (!(await lockClient(tx, me.developerId, taken.id, "KEY SHARE"))) return GONE;
+      // Only my own client's missing email is filled in; then read again, through the scope, under the lock.
+      if (typed.email) await tx.client.updateMany({ where: { id: taken.id, ownerId: me.id, email: null }, data: { email: typed.email } });
+      const found = await tx.client.findFirst({ where: { id: taken.id, ...salesClientWhere(me) }, select: pickedSelect });
+      return found ? { ok: true, client: found } : GONE;
     }
   }
   const created = await tx.client.create({

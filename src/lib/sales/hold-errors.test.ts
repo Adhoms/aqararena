@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Prisma } from "@/generated/prisma/client";
-import { isActiveHoldClash, isBusy, isClientPhoneClash, pgCode } from "./hold-errors";
+import { isActiveHoldClash, isBusy, isClientPhoneClash, isDeadlock, pgCode } from "./hold-errors";
 
 // Errors shaped the way Prisma 7.10 builds them from @prisma/adapter-pg's DriverAdapterError
 // (node_modules/@prisma/client/runtime and @prisma/adapter-pg convertDriverError).
@@ -38,6 +38,15 @@ test("busy: a lock wait that timed out, a deadlock, or a transaction that ran ou
   assert.equal(isBusy(known("P2034")), true);
   assert.equal(isBusy(known("P2028")), true);
   assert.equal(isBusy({ code: "40P01", message: "deadlock", severity: "ERROR" }), true);
+});
+
+test("a deadlock (worth one retry) is told apart from a lock wait that timed out or a transaction out of time", () => {
+  assert.equal(isDeadlock(deadlock()), true);
+  assert.equal(isDeadlock(known("P2034")), true);
+  assert.equal(isDeadlock({ code: "40P01", message: "deadlock", severity: "ERROR" }), true);
+  assert.equal(isDeadlock(postgres("P2010", "55P03")), false);
+  assert.equal(isDeadlock(known("P2028")), false);
+  assert.equal(isDeadlock(new Error("boom")), false);
 });
 
 test("not busy: other failures are real errors", () => {

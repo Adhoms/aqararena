@@ -5,7 +5,7 @@ import type { Currency, SubType } from "@/lib/property";
 import { stepsOf } from "@/lib/catalog/plan-steps";
 import type { ZoneBox } from "@/components/sales/marked-plan";
 import { budgetFigure, fitsBudget, plansForType, type SalesPlan } from "./budget";
-import { releaseExpired, salesHoldWhere, TX_OPTIONS } from "./hold-service";
+import { releaseExpiredOnLoad, salesHoldWhere } from "./hold-service";
 import { effectiveHoldHours, salesState, SALES_STATE_RANK, type HoldActor, type SalesState } from "./holds";
 import { unitLabel } from "./labels";
 import { salesTypologyWhere, salesUnitWhere } from "./scope";
@@ -265,7 +265,7 @@ export type SalesUnitDetail = {
 export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new Date()): Promise<SalesUnitDetail | null> {
   const { developerId } = viewer;
   const scope: Prisma.UnitWhereInput = { id: unitId, ...salesUnitWhere(developerId) };
-  await db.$transaction((tx) => releaseExpired(tx, { unit: scope }, now), TX_OPTIONS);
+  await releaseExpiredOnLoad({ unit: scope }, now);
   const unit = await db.unit.findFirst({
     where: scope,
     select: {

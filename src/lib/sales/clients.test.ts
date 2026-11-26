@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { FormReader } from "@/lib/admin/form";
 import {
   canDeleteClient,
-  DELETED_CLIENT_NAME,
   canEditClient,
   canExportClients,
   canSeeClient,
@@ -15,6 +14,8 @@ import {
   readClientStatus,
   readNote,
   registeredWith,
+  sameClientContact,
+  typedPhoneMatch,
   type ClientActor,
 } from "./clients";
 
@@ -127,6 +128,23 @@ test("a phone already in the team says whose client it is", () => {
   assert.match(registeredWith("أحمد", true), /عندك/);
 });
 
-test("an erased client is named «عميل محذوف» wherever it was", () => {
-  assert.equal(DELETED_CLIENT_NAME, "عميل محذوف");
+test("a phone typed for a new client that is already the team's: an agent reuses their own, a team lead any of the team's", () => {
+  const ofAgent = { ownerId: "a1", developerId: "devX", ownerName: "منى" };
+  assert.deepEqual(typedPhoneMatch(agent, ofAgent), { reuse: true });
+  assert.deepEqual(typedPhoneMatch(colleague, ofAgent), { reuse: false, message: "العميل ده مسجّل عند منى" });
+  // The same as picking it by id (salesClientWhere): a team lead may use any client of the team.
+  assert.deepEqual(typedPhoneMatch(lead, ofAgent), { reuse: true });
+  // Never across developers.
+  assert.deepEqual(typedPhoneMatch(leadY, ofAgent), { reuse: false, message: "العميل ده مسجّل عند منى" });
+});
+
+test("an offer from before clients is the erased client's when its phone or email is the client's", () => {
+  const client = { phoneKey: "201012345678", email: "Ahmed@Example.com" };
+  assert.equal(sameClientContact(client, { clientPhone: "+20 101 234 5678", clientEmail: null }), true);
+  assert.equal(sameClientContact(client, { clientPhone: null, clientEmail: " ahmed@example.COM " }), true);
+  assert.equal(sameClientContact(client, { clientPhone: "01099999999", clientEmail: "other@example.com" }), false);
+  assert.equal(sameClientContact(client, { clientPhone: null, clientEmail: null }), false);
+  // A client without a phone or an email matches nothing through it.
+  assert.equal(sameClientContact({ phoneKey: null, email: null }, { clientPhone: "12", clientEmail: null }), false);
+  assert.equal(sameClientContact({ phoneKey: null, email: null }, { clientPhone: null, clientEmail: null }), false);
 });

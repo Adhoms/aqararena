@@ -17,7 +17,7 @@ import {
 } from "@/lib/catalog/schedule";
 import { logActivity } from "./activity-log";
 import { phoneTakenMessage, pickClient } from "./client-service";
-import type { ClientChoice } from "./clients";
+import { DELETED_CLIENT_NAME, type ClientChoice } from "./clients";
 import { isBusy, isClientPhoneClash, pgCode } from "./hold-errors";
 import { BUSY, limitLockWait, lockUnit, releaseExpired, salesHoldWhere, TX_OPTIONS } from "./hold-service";
 import { unitLabel } from "./labels";
@@ -41,7 +41,7 @@ import {
   type OfferStatusValue,
   type UnitNow,
 } from "./offers";
-import { salesOfferWhere, salesUnitWhere } from "./scope";
+import { salesClientWhere, salesOfferWhere, salesUnitWhere } from "./scope";
 
 // Price offers (spec sections 4, 5 and 7). Creating and approving one run in a transaction that locks
 // the unit row first, like holds (hold-service.ts): a sale or a hold changing the unit at the same
@@ -516,7 +516,7 @@ export type ShareChannel = (typeof SHARE_CHANNELS)[number];
  * Notes that the salesperson shared their issued offer this way (once per channel). Ignored unless the
  * offer may be sent now (canShareOfferNow: theirs, issued, valid or only re-priced), or for any other channel.
  */
-export async function recordShare(me: OfferActor, offerId: string, channel: ShareChannel, now = new Date()): Promise<void> {
+export async function recordShare(me: OfferActor, offerId: string, channel: ShareChannel, { now = new Date(), email }: { now?: Date; email?: string } = {}): Promise<void> {
   if (!(SHARE_CHANNELS as readonly string[]).includes(channel)) return;
   const offer = await db.salesOffer.findFirst({
     where: { id: offerId, ...salesOfferWhere(me.developerId) },
@@ -531,6 +531,16 @@ export async function recordShare(me: OfferActor, offerId: string, channel: Shar
       UPDATE "SalesOffer" SET "sentVia" = array_append("sentVia", ${channel}::"OfferChannel"), "updatedAt" = now()
       WHERE "id" = ${offer.id} AND "salesAccountId" = ${me.id} AND "developerId" = ${me.developerId}
         AND "status" = 'ISSUED' AND NOT (${channel}::"OfferChannel" = ANY("sentVia"))`;
+    if (email) {
+      // The address it was emailed to, on the same conditions: never back onto an offer whose client was
+      // erased meanwhile (erasing cancels it and renames it).
+      await tx.salesOffer.updateMany({
+        where: { id: offer.id, salesAccountId: me.id, developerId: me.developerId, status: "ISSUED", clientName: { not: DELETED_CLIENT_NAME } },
+        data: { clientEmail: email },
+      });
+      // The client's file gets the address too, if it had none (scoped like every client write).
+      if (offer.clientId) await tx.client.updateMany({ where: { id: offer.clientId, ...salesClientWhere(me), email: null }, data: { email } });
+    }
     if (offer.clientId && snap) {
       await logActivity(tx, me.developerId, [{ clientId: offer.clientId, salesAccountId: me.id, refId: offer.id, event: { type: "OFFER_SHARED", channel, unit: snap.unit.label, project: snap.project.nameAr } }]);
     }

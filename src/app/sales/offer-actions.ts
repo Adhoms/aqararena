@@ -3,7 +3,6 @@
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { db } from "@/lib/db";
 import { emailEnabled, sendEmail } from "@/lib/email";
 import { FormReader, type FormState } from "@/lib/admin/form";
 import { fill } from "@/lib/format";
@@ -14,7 +13,6 @@ import { approveOffer, cancelOffer, createOffer, loadOffer, recordShare, type Sh
 import { readOfferForm, type OfferActor } from "@/lib/sales/offers";
 import { PdfBusyError } from "@/lib/sales/pdf";
 import { offerMessage } from "@/lib/sales/share";
-import { salesClientWhere } from "@/lib/sales/scope";
 import { requireSales, type SalesUser } from "@/lib/sales/session";
 
 // Each action re-reads the session (requireSales signs out a disabled account) and hands the offer
@@ -143,10 +141,8 @@ export async function emailOfferAction(_: FormState, data: FormData): Promise<Fo
   if (!sent) return { ok: false, message: "الإيميل مااتبعتش. جرّب تاني، أو ابعت الرابط على واتساب" };
   // For spotting abuse in the logs: the company, the offer and the address's domain, never the address.
   console.info("[offer-email]", { developer: me.developer.id, offer: offer.id, domain: to.slice(to.lastIndexOf("@") + 1).toLowerCase() });
-  await recordShare(actor(me), offer.id, "EMAIL");
-  await db.salesOffer.updateMany({ where: { id: offer.id, salesAccountId: me.id, developerId: me.developer.id }, data: { clientEmail: to } });
-  // The client's file gets the address too, if it had none (scoped like every client write).
-  if (offer.client) await db.client.updateMany({ where: { id: offer.client.id, ...salesClientWhere(actor(me)), email: null }, data: { email: to } });
+  // The address goes on the offer and the client in the share's own transaction (recordShare), only while it is issued.
+  await recordShare(actor(me), offer.id, "EMAIL", { email: to });
   revalidatePath(`/sales/offers/${offer.id}`);
   return { ok: true, message: pdf ? `اتبعت ✓ لـ ${to} والـ PDF مرفق` : `اتبعت ✓ لـ ${to} برابط العرض` };
 }

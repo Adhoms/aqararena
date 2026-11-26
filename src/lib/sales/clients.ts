@@ -41,6 +41,15 @@ export const DELETED_CLIENT_NAME = "عميل محذوف";
 export const registeredWith = (owner: string, mine: boolean) => (mine ? "العميل ده مسجّل عندك بالفعل، اختاره من عملائك" : `العميل ده مسجّل عند ${owner}`);
 
 /**
+ * A phone typed for an offer's, a hold's or a comparison's new client that is already a client of the
+ * team: reused when `actor` may use that client, exactly as picking it by id would allow (canSeeClient:
+ * an agent their own, a team lead any of the team's); otherwise refused with whose client it is.
+ */
+export function typedPhoneMatch(actor: ClientActor, taken: ClientFacts & { ownerName: string }): { reuse: true } | { reuse: false; message: string } {
+  return canSeeClient(actor, taken) ? { reuse: true } : { reuse: false, message: registeredWith(taken.ownerName, false) };
+}
+
+/**
  * The phone as one key, so one person is one client within a developer: digits only, with Egypt's code.
  * 01…, 1… (mobile without its 0), +20 1…, 0020 1… and +20 01… all give 201…; a local landline 02…
  * gives 202…; another country's number keeps its own code (typed with its + code). Null when it is too
@@ -55,6 +64,17 @@ export function phoneKey(raw: string | null | undefined): string | null {
   else if (/^1[0125]\d{8}$/.test(d)) d = `20${d}`;
   if (d.startsWith("201")) return d.length === 12 ? d : null;
   return d.length >= 8 && d.length <= 15 ? d : null;
+}
+
+/**
+ * Whether an offer made before clients existed (no clientId) was for this client: its phone is the same
+ * number (phoneKey), or its email the same address, ignoring case and spaces around it. The erasure
+ * (client-erasure.ts) reaches those offers this way.
+ */
+export function sameClientContact(client: { phoneKey: string | null; email: string | null }, offer: { clientPhone: string | null; clientEmail: string | null }): boolean {
+  if (client.phoneKey && phoneKey(offer.clientPhone) === client.phoneKey) return true;
+  const email = (s: string | null) => s?.trim().toLowerCase() || null;
+  return Boolean(email(client.email)) && email(client.email) === email(offer.clientEmail);
 }
 
 /** A client as typed in a form, before it is saved. */

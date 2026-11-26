@@ -4,6 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { formatDateTimeAr } from "@/lib/format";
 import { logActivity, type ActivityEntry } from "./activity-log";
 import type { Subject } from "./client-activity";
+import { CLIENT_GONE, lockClient } from "./client-lock";
 import { isActiveHoldClash, isBusy } from "./hold-errors";
 import { canCancelHold, canConvertHold, effectiveHoldHours, holdExpiry, type AvailabilityValue, type HoldActor, type HoldFacts, type HoldReleaseReasonValue } from "./holds";
 import { unitLabel } from "./labels";
@@ -120,9 +121,26 @@ async function endHolds(tx: Tx, where: Prisma.UnitHoldWhereInput, end: HoldEnd):
  * Marks the expired ACTIVE holds among `where` as RELEASED (EXPIRED): "released the first time something
  * touches it". Inside a transaction only (it writes client lines too); outside one, call it as
  * `db.$transaction((tx) => releaseExpired(tx, …), TX_OPTIONS)`.
+ * Must be given a transaction (tx), never `db`: the client lines it writes belong to that transaction.
  */
 export function releaseExpired(tx: Tx, where: Prisma.UnitHoldWhereInput, now = new Date()): Promise<number> {
   return endHolds(tx, { AND: [where, { expiresAt: { lte: now } }] }, { status: "RELEASED", releaseReason: "EXPIRED" });
+}
+
+/**
+ * releaseExpired in its own transaction, for a page as it loads (the unit page, «حجوزاتي»). A busy
+ * database (a lock wait, a deadlock, a transaction that never started) is ignored: the page's reads
+ * already leave expired holds out (liveHoldWhere), and the next look releases them.
+ */
+export async function releaseExpiredOnLoad(where: Prisma.UnitHoldWhereInput, now = new Date()): Promise<void> {
+  try {
+    await db.$transaction(async (tx) => {
+      await limitLockWait(tx);
+      await releaseExpired(tx, where, now);
+    }, TX_OPTIONS);
+  } catch (e) {
+    if (!isBusy(e)) throw e;
+  }
 }
 
 /** Takes a row lock on the unit for the rest of the transaction. */
@@ -217,13 +235,14 @@ export async function createHold(
         WHERE "id" = ${account.id} AND "developerId" = ${account.developerId} AND "status" = 'ACTIVE'
         FOR SHARE`;
       if (!active.length) return { ok: false, message: "حسابك اتوقف. كلّم الشركة" };
-      // 2b. The client it is for, if any: one this salesperson may see (scope.ts). Key-share locked, so
-      //     a team lead deleting the client waits for this hold (logActivity takes the same lock again).
+      // 2b. The client it is for, if any: key-share locked first (a team lead deleting the client waits
+      //     for this hold; logActivity takes the same lock again), then read through the scope: one this
+      //     salesperson may see (scope.ts).
       let forClient: { id: string; name: string } | null = null;
       if (input.clientId) {
+        if (!(await lockClient(tx, account.developerId, input.clientId, "KEY SHARE"))) return { ok: false, message: CLIENT_GONE };
         forClient = await tx.client.findFirst({ where: { id: input.clientId, ...salesClientWhere(account) }, select: { id: true, name: true } });
-        if (!forClient) return { ok: false, message: "العميل ده مش موجود" };
-        await tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${forClient.id} FOR KEY SHARE`;
+        if (!forClient) return { ok: false, message: CLIENT_GONE };
       }
       // 3. A hold whose time ran out no longer blocks the unit, and neither does one left from before
       //    the unit came to this developer (it should have been released then).
@@ -325,10 +344,10 @@ export async function cancelHold(account: HoldActor, holdId: string, { client = 
     return hold.salesAccountId !== account.id && account.role !== "LEAD" ? { ok: false, message: "صاحب الحجز أو قائد الفريق بس هو اللي يقدر يلغيه" } : OVER;
   }
   try {
-    const count = await client.$transaction(
-      (tx) => endHolds(tx, { id: hold.id, expiresAt: { gt: now } }, { status: "RELEASED", releaseReason: "CANCELLED", releasedById: account.id }),
-      TX_OPTIONS,
-    );
+    const count = await client.$transaction(async (tx) => {
+      await limitLockWait(tx);
+      return endHolds(tx, { id: hold.id, expiresAt: { gt: now } }, { status: "RELEASED", releaseReason: "CANCELLED", releasedById: account.id });
+    }, TX_OPTIONS);
     return count ? { ok: true, message: "اتلغى الحجز ✓ الوحدة رجعت متاحة" } : OVER;
   } catch (e) {
     if (isBusy(e)) return BUSY;

@@ -45,7 +45,7 @@ That database is PGlite behind a socket: it runs **one transaction at a time** a
 - **UI tasks (9, 10, 11, 14, 15, 16, 17):** load the design skills named in spec section 11 first: `design-taste-frontend` and `make-interfaces-feel-better` (in this environment `design-taste-frontend:design-taste-frontend` and `make-interfaces-feel-better:make-interfaces-feel-better`). Stay inside the existing visual language (`src/app/admin/admin.css` classes in Sales, tokens in `src/app/globals.css`; no new colours or fonts). Arabic, right to left, phone first: check 360 px wide, every tap target at least 44 px (`min-h-11` on phones, `sm:min-h-9`/`sm:min-h-0` from `sm` up, as the phase-3 screens do). Every field: its title is the `<label htmlFor>`; the hint and the error slot are tied with `aria-describedby` (the phase-3 fixes in `offer-form.tsx`); never a hint inside a label.
 
 **Decisions already made (from the controller; not reopened here):**
-1. **Client ownership.** A client belongs to one developer and one owning salesperson. An agent sees and edits only their own clients. A team lead sees the whole team's, can transfer a client to another active salesperson (a `TRANSFER` line) and can delete a client (the privacy-request case). **Deleting is a real erasure** (revised by the controller), all in the delete's own transaction: (a) every `SalesOffer` of the client gets `clientName` «عميل محذوف» and `clientPhone` / `clientEmail` null, and the client fields of its snapshot the same (`/o` and the PDF print «عميل محذوف» / "Deleted client"); (b) those still `PENDING_APPROVAL` or `ISSUED` are cancelled through the phase-3 cancel path, so their PDF blobs are deleted after the commit; (c) its holds get `clientNote` «عميل محذوف»; (d) its comparisons only lose the link (their snapshot holds no client data: checked in Task 12's type); the client's file goes with it. Agents have no delete; they use the stage `LOST`. Nothing is ever visible across developers.
+1. **Client ownership.** A client belongs to one developer and one owning salesperson. An agent sees and edits only their own clients. A team lead sees the whole team's, can transfer a client to another active salesperson (a `TRANSFER` line) and can delete a client (the privacy-request case). **Deleting is a real erasure** (revised by the controller), all in the delete's own transaction: (a) every `SalesOffer` of the client gets `clientName` «عميل محذوف» and `clientPhone` / `clientEmail` null, and the client fields of its snapshot the same (`/o` and the PDF print «عميل محذوف» / "Deleted client"); (b) those still `PENDING_APPROVAL` or `ISSUED` are cancelled through the phase-3 cancel path, so their PDF blobs are deleted after the commit; (a2) offers made before clients existed (`clientId` null) whose phone is the client's number (`phoneKey`) or whose email is the client's (ignoring case) are erased and cancelled the same way (`clients.ts sameClientContact`); (c) its holds get `clientNote` «عميل محذوف» (holds made before clients existed carry only a typed note, which can't be matched: the confirmation, the result message and the privacy text say so); (d) its comparisons only lose the link (their snapshot holds no client data: checked in Task 12's type); the client's file goes with it. Agents have no delete; they use the stage `LOST`. Nothing is ever visible across developers.
 2. **One client per phone within a developer.** A normalised phone key (digits; Egyptian `01…`, `1…`, `+20 1…`, `0020…` and `+20 01…` are the same number) is unique per developer when present: a partial unique index written in SQL in the migration, like phase 2's hold index. Adding an existing phone says «العميل ده مسجّل عند (اسم السيلز)» instead of creating a duplicate. That disclosure stays within the developer's own team.
 3. **Offers and holds link to clients.** `SalesOffer.clientId` (nullable; `clientName` / `clientPhone` / `clientEmail` stay as the snapshot text). `UnitHold.clientId` is new (phase 2 only had `clientNote`). The new-offer form picks one of the salesperson's clients or adds one in the same step: a phone matching their own client reuses it, one matching a colleague's client is refused with the message above. A hold can optionally attach a client.
 4. **ClientActivity** is written in the same transaction as the event: offer issued or pending approval; offer approved, rejected or cancelled; each share (WhatsApp, Telegram, Email, DEVICE); hold placed, converted or released; comparison created; note added; stage changed; transfer. The client page shows them newest first.
@@ -69,8 +69,8 @@ That database is PGlite behind a socket: it runs **one transaction at a time** a
 - **`/o`'s layout lives under the token** (`src/app/o/[token]/layout.tsx`), not at `src/app/o/layout.tsx` as the phase-3 plan first said; `/c` follows the code.
 - **Cairo has summer time again** (last Friday of April to the last Thursday of October; `src/lib/format.test.ts` already checks the April switch), and Egypt moves its clocks at midnight: a day can start at 01:00 or have 23:00 twice. "End of today" and the follow-up time field never assume a fixed offset (Task 2).
 - **Postgres treats NULLs as distinct in a unique index**, so a plain `@@unique([developerId, phoneKey])` would behave the same as the partial index. Decision 2 asks for the partial index written in SQL; Prisma 7.10 ignores partial indexes when diffing (as it does `UnitHold_unitId_active_key`), so the schema has no `@@unique` and lookups by phone use `findFirst`.
-- **Erasing a client needs the offer cancel path, but `offer-service.ts` already imports `client-service.ts`** (`pickClient`). To avoid an import cycle, the erasure lives in its own module, `src/lib/sales/client-erasure.ts` (Task 8), which imports both; phase 3's `cancelOffer` is split so its transaction body (`cancelOfferTx`) runs inside the erasure's transaction and hands back the PDF to delete after the commit. What the erasure can't reach, said in the privacy text: emails and WhatsApp messages already sent, and a PDF whose blob deletion fails after the commit (logged; its name is random and no row points at it any more). The email rate-limit key holds only a hash of the address and expires within the hour.
-- **Deadlock note:** erasing a client locks its row, then its offers' rows, then sets `clientId` to null on its offers and holds; a share or a hold being cancelled at that very moment holds the offer or hold row and then asks for the client's key-share lock. Postgres detects the deadlock and aborts one side (`40P01`), which `isBusy` already turns into «جرّب تاني». Rare (a lead deleting a client in the same second); accepted.
+- **Erasing a client needs the offer cancel path, but `offer-service.ts` already imports `client-service.ts`** (`pickClient`). To avoid an import cycle, the erasure lives in its own module, `src/lib/sales/client-erasure.ts` (Task 8), which imports both; phase 3's `cancelOffer` is split so its transaction body (`cancelOfferTx`) runs inside the erasure's transaction and hands back the PDF to delete after the commit. What the erasure can't reach, said in the privacy text: emails and WhatsApp messages already sent, notes typed on holds made before clients existed (no link to the client), and a PDF whose blob deletion fails after the commit (logged; its name is random and no row points at it any more). The email rate-limit key holds only a hash of the address and expires within the hour.
+- **Deadlock note:** erasing a client locks its row, then its offers' rows, then sets `clientId` to null on its offers and holds; a transaction that holds an offer or hold row of that client and then asks for the client's key-share lock (logActivity) can deadlock with it. That is an offer share (`recordShare`), approval or cancel, and every caller of `endHolds` in `hold-service.ts`: `createHold` (its `releaseExpired` and `releaseStrayHolds`), `convertHold`, `cancelHold`, `releaseExpiredOnLoad` (the unit page and «حجوزاتي»), `releaseHoldsOutOfSales` (admin and portal project and type saves, and the admin's workbook import), `releaseHoldsOfAccount` (an account disabled) and `releaseHoldsOfUnavailable` (portal and admin status changes, the import). Postgres detects the deadlock and aborts one side (`40P01`). `deleteClient` retries once, then answers «العميل ده بيتعدّل دلوقتي، جرّب تاني بعد شوية»; the other side's `isBusy` answers «جرّب تاني»; a page load ignores it (its reads already leave expired holds out). Rare (a lead deleting a client in the same second); accepted.
 - **Comparisons are Arabic only.** The spec gives offers a language (5.4) but says nothing for comparisons (5.5); the Sales UI is Arabic. A language switch can come later.
 
 ---
@@ -2580,6 +2580,7 @@ import { ClientList } from "@/components/sales/client-list";
 import { SALES_INPUT } from "@/components/sales/field";
 import { SalesShell } from "@/components/sales/sales-shell";
 import { CLIENTS_NOUN, countAr, formatCountAr as num } from "@/lib/format";
+import { ERASED_MESSAGE } from "@/lib/sales/client-erasure";
 import { CLIENT_LIST_LIMIT, dueFollowUps, listClients } from "@/lib/sales/client-service";
 import { CLIENT_STAGES, STAGE_LABELS, canExportClients, type ClientStageValue } from "@/lib/sales/clients";
 import { requireSales } from "@/lib/sales/session";
@@ -2629,7 +2630,7 @@ export default async function SalesClientsPage({ searchParams }: PageProps<"/sal
     >
       {params.deleted === "1" && (
         <p role="status" className="admin-panel m-0 text-sm text-brand">
-          العميل اتمسح ✓
+          {ERASED_MESSAGE}
         </p>
       )}
       <Panel title={`متابعات النهارده (${num(due.length)})`}>
@@ -2933,14 +2934,14 @@ export default async function SalesClientPage({ params }: PageProps<"/sales/clie
                   مسح العميل
                 </h2>
                 <p className="m-0 text-sm leading-relaxed text-pretty text-muted">
-                  لو العميل طلب مسح بياناته: ملفه ونشاطه بيتمسحوا نهائي، واسمه ورقمه وإيميله بيتشالوا من كل عروضه وحجوزاته (بتبقى «عميل محذوف»)، وعروضه اللي لسه سارية أو مستنية موافقة بتتلغي. لو بس مكمّلش، غيّر المرحلة لـ «مكمّلش» بدل المسح.
+                  لو العميل طلب مسح بياناته: ملفه ونشاطه بيتمسحوا نهائي، واسمه ورقمه وإيميله بيتشالوا من كل عروضه وحجوزاته (بتبقى «عميل محذوف»)، حتى العروض القديمة اللي اتعملت قبل ملفات العملاء برقمه أو إيميله، وعروضه اللي لسه سارية أو مستنية موافقة بتتلغي. الحجوزات القديمة اللي اتكتب اسمه عليها كملاحظة قبل ملفات العملاء مش بتتمسح. لو بس مكمّلش، غيّر المرحلة لـ «مكمّلش» بدل المسح.
                 </p>
                 <AdminForm
                   action={deleteClientAction}
                   submitLabel="امسح العميل"
                   pendingLabel="جارٍ المسح…"
                   submitClassName={`${touch} admin-btn-danger`}
-                  confirmText={`تمسح ${client.name} نهائي؟ ملفه ونشاطه هيتمسحوا، وعروضه هتتلغي وتبقى باسم «عميل محذوف». مفيش رجوع.`}
+                  confirmText={`تمسح ${client.name} نهائي؟ ملفه ونشاطه هيتمسحوا، وعروضه (حتى القديمة برقمه أو إيميله) هتتلغي وتبقى باسم «عميل محذوف». الملاحظات المكتوبة على حجوزات قديمة مش هتتمسح. مفيش رجوع.`}
                 >
                   <input type="hidden" name="clientId" value={client.id} />
                 </AdminForm>
@@ -5013,6 +5014,12 @@ The unit tests (Tasks 3 and 4) prove the rules and the `where` clauses; this scr
 
 **It must also cover `logActivity`'s skip and scoping** (added in the review of Tasks 1–5): called directly inside a transaction with the developer X salesperson's `developerId` and three entries (a client of X, a client of developer Y, an id that doesn't exist), it writes exactly one line, on X's client, and none on Y's; and a line for a client deleted just before is skipped without an error. Add these assertions to the script below (it imports `logActivity` from `../src/lib/sales/activity-log`).
 
+**It must also cover these (added in the review of Tasks 6–8):**
+- **The erasure reaches offers from before clients existed.** Before deleting the client, insert (with `db.salesOffer.create`, copying an issued offer's fields) two offers of the same developer with `clientId` null: one whose `clientPhone` is the client's number typed another way (`+20 …`), and separately one whose `clientEmail` is the client's email in other case. After `deleteClient`, both read `clientName` «عميل محذوف», `clientPhone` and `clientEmail` null, `status` CANCELLED and a snapshot whose `client` is `{ name: "عميل محذوف", phone: null }`; a third null-client offer with another phone and email is untouched. The result message says old holds' typed notes aren't erased (`ERASED_MESSAGE`).
+- **An email share after the erasure doesn't put the address back.** Sequentially: an issued offer of the client, `deleteClient`, then `recordShare(owner, offerId, "EMAIL", { email: "back@example.com" })`: the offer's `clientEmail` stays null and `sentVia` unchanged (the erased offer is cancelled; the email write is inside recordShare's transaction under `status = 'ISSUED'` and `clientName <> «عميل محذوف»`).
+- **A just-deleted client answers «العميل ده مش موجود».** After the delete: `createHold({ …, clientId: deletedId })`, `createOffer(…, { client: { id: deletedId } })`, `updateClientStatus` and `addClientNote` on it each return `{ ok: false, message: "العميل ده مش موجود" }` (the client lock finds no row), never a P2003/P2025 error, PLAN_GONE or a throw.
+- **Two `endHolds` on the same holds give one line per hold.** A hold for a client with `createHold(…, { now: <400 hours ago> })`, then `releaseExpired` twice in two transactions (and `releaseHoldsOfAccount` after): the first returns 1, the second 0, and the client's file has exactly one EXPIRED line for that hold (`refId` = the hold's id).
+
 - [ ] **Step 1: The script**
 
 ```ts
@@ -5245,7 +5252,7 @@ In `PAGES.privacy.ar.sections`, insert before the section headed `"8. التعد
             "AqarArena Sales أداة بنقدّمها لفرق مبيعات المطورين. لما سيلز يسجّل عميل، بنحفظ اسمه وموبايله وإيميله لو اتكتب، ومرحلته مع السيلز، ومواعيد المتابعة، والملاحظات، والعروض والحجوزات والمقارنات اللي اتعملتله.",
             "البيانات دي ملك المطور، وAqarArena بتخزّنها بالنيابة عنه بس. بيشوفها السيلز اللي العميل مسجّل عنده وقادة فريق نفس المطور، ومحدش من مطور تاني يقدر يشوفها.",
             "مش بنشارك بيانات العملاء مع أي مطور تاني، ومش بنبيعها، ومش بنستخدمها في أي حاجة غير تشغيل الأداة للمطور ده.",
-            "بنمسح بيانات العميل لو المطور طلب (قائد الفريق يقدر يمسح العميل من الأداة)، وبنمسح كل بيانات عملاء المطور لما حسابه يتقفل. المسح بيشمل اسم العميل ورقمه وإيميله في كل عروض الأسعار والحجوزات اللي اتعملتله: العروض بتتلغي وبتبقى باسم «عميل محذوف»، وملفات الـ PDF بتاعتها بتتمسح. الرسايل والإيميلات اللي اتبعتت للعميل قبل كده عنده هو، ومش في إيدينا نمسحها. لو انت عميل وعايز تعرف بياناتك أو تمسحها، كلّم المطور اللي اتعاملت معاه، أو تواصل معانا وإحنا نوصّل طلبك.",
+            "بنمسح بيانات العميل لو المطور طلب (قائد الفريق يقدر يمسح العميل من الأداة)، وبنمسح كل بيانات عملاء المطور لما حسابه يتقفل. المسح بيشمل اسم العميل ورقمه وإيميله في كل عروض الأسعار والحجوزات اللي اتعملتله، ومعاها العروض القديمة اللي اتعملت قبل ملفات العملاء برقمه أو إيميله: العروض بتتلغي وبتبقى باسم «عميل محذوف»، وملفات الـ PDF بتاعتها بتتمسح. الملاحظات اللي السيلز كتبها بإيده على حجوزات قديمة قبل ملفات العملاء مش مربوطة بالعميل، فمش بتتمسح لوحدها. الرسايل والإيميلات اللي اتبعتت للعميل قبل كده عنده هو، ومش في إيدينا نمسحها. لو انت عميل وعايز تعرف بياناتك أو تمسحها، كلّم المطور اللي اتعاملت معاه، أو تواصل معانا وإحنا نوصّل طلبك.",
           ],
         },
 ```
@@ -5261,7 +5268,7 @@ In `PAGES.privacy.en.sections`, insert before `"8. Changes and contact"` (rename
             "AqarArena Sales is a tool for developers' sales teams. When a salesperson records a client, we store the client's name, mobile number and email if given, their stage with the salesperson, follow-up times, notes, and the offers, holds and comparisons made for them.",
             "This data belongs to the developer; AqarArena only stores it on the developer's behalf. It is seen by the salesperson the client is recorded with and by the team leads of the same developer. No other developer can see it.",
             "We never share client data with another developer, never sell it, and use it for nothing but running the tool for that developer.",
-            "We delete a client's data when the developer asks (a team lead can delete a client in the tool), and all of a developer's client data when its account is closed. Deletion covers the client's name, mobile number and email in every price offer and hold made for them: the offers are cancelled and renamed "Deleted client", and their PDF files are deleted. Messages and emails already sent to the client are in the client's own hands, and beyond our reach. If you are a client and want to see or delete your data, contact the developer you dealt with, or contact us and we will pass your request on.",
+            "We delete a client's data when the developer asks (a team lead can delete a client in the tool), and all of a developer's client data when its account is closed. Deletion covers the client's name, mobile number and email in every price offer and hold made for them, including offers made before client files existed with their mobile number or email: the offers are cancelled and renamed "Deleted client", and their PDF files are deleted. Notes a salesperson typed by hand on holds made before client files existed aren't linked to the client, so they aren't deleted automatically. Messages and emails already sent to the client are in the client's own hands, and beyond our reach. If you are a client and want to see or delete your data, contact the developer you dealt with, or contact us and we will pass your request on.",
           ],
         },
 ```
@@ -5276,7 +5283,7 @@ In `PAGES.terms.ar.sections`, insert after `"4. حسابات المطورين"`,
           bullets: [
             "المطور هو المسؤول عن بيانات العملاء اللي فريقه بيسجّلها في AqarArena Sales، وعن إن عنده أساس قانوني لجمعها وموافقة العملاء لما تكون لازمة. AqarArena بتخزّنها وتشغّلها بالنيابة عنه بس.",
             "البيانات دي بيشوفها فريق مبيعات نفس المطور بس، كل واحد حسب دوره، ومش بتتشارك مع مطورين تانيين ولا بتتباع.",
-            "بنمسحها لو المطور طلب، أو لما حسابه يتقفل. المسح بيشمل اسم العميل ورقمه وإيميله في عروض الأسعار والحجوزات اللي اتعملتله، والعروض دي بتتلغي.",
+            "بنمسحها لو المطور طلب، أو لما حسابه يتقفل. المسح بيشمل اسم العميل ورقمه وإيميله في عروض الأسعار والحجوزات اللي اتعملتله (والعروض القديمة برقمه أو إيميله)، والعروض دي بتتلغي. الملاحظات المكتوبة بإيد على حجوزات قديمة مش بتتمسح لوحدها.",
             "قائد الفريق بس يقدر يصدّر قايمة العملاء، والمطور مسؤول عن أي نسخة بيصدّرها وعن حمايتها.",
           ],
         },
@@ -5292,7 +5299,7 @@ In `PAGES.terms.en.sections`, insert after `"4. Developer accounts"`, and rename
           bullets: [
             "The developer is responsible for the client data its team records in AqarArena Sales, and for having a lawful basis to collect it and the clients' consent where needed. AqarArena only stores and processes it on the developer's behalf.",
             "This data is seen only by the same developer's sales team, each according to their role. It is never shared with other developers and never sold.",
-            "We delete it when the developer asks, or when its account is closed. Deletion covers the client's name, mobile number and email in the price offers and holds made for them, and those offers are cancelled.",
+            "We delete it when the developer asks, or when its account is closed. Deletion covers the client's name, mobile number and email in the price offers and holds made for them (and older offers with their mobile number or email), and those offers are cancelled. Notes typed by hand on older holds aren't deleted automatically.",
             "Only a team lead can export the client list, and the developer is responsible for any copy it exports and for keeping it safe.",
           ],
         },

@@ -160,6 +160,25 @@ enum OfferLanguage {
   en
 }
 
+/// Where a client stands with their salesperson (spec section 4).
+enum ClientStage {
+  NEW
+  CONTACTED
+  NEGOTIATING
+  WON
+  LOST
+}
+
+/// What a line of a client's file is about. Shares are OFFER lines (or COMPARISON ones).
+enum ClientActivityKind {
+  OFFER
+  HOLD
+  COMPARISON
+  NOTE
+  STAGE
+  TRANSFER
+}
+
 // ─── Locations ──────────────────────────────────────────────────────────
 
 /// Areas nest: e.g. Cairo › New Cairo › Fifth Settlement.
@@ -212,6 +231,8 @@ model Developer {
   accounts          DeveloperAccount[]
   submissions       Submission[]
   salesAccounts     SalesAccount[]
+  clients           Client[]
+  comparisons       Comparison[]
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 }
@@ -654,31 +675,34 @@ enum SalesRole {
 /// A member of a developer's sales team, created from the developer portal. Signs in at /sales.
 /// The name and numbers here are the ones printed on that person's offers.
 model SalesAccount {
-  id                 String        @id @default(cuid())
+  id                 String           @id @default(cuid())
   developerId        String
-  developer          Developer     @relation(fields: [developerId], references: [id], onDelete: Cascade)
-  username           String        @unique
+  developer          Developer        @relation(fields: [developerId], references: [id], onDelete: Cascade)
+  username           String           @unique
   /// scrypt hash, see src/lib/portal/password.ts
   passwordHash       String
-  role               SalesRole     @default(AGENT)
+  role               SalesRole        @default(AGENT)
   /// ACTIVE or DISABLED (PENDING is not used for sales accounts).
-  status             AccountStatus @default(ACTIVE)
+  status             AccountStatus    @default(ACTIVE)
   nameAr             String
   nameEn             String?
   phone              String
   whatsapp           String?
   email              String?
-  mustChangePassword Boolean       @default(true)
+  mustChangePassword Boolean          @default(true)
   /// Raised to sign the account out everywhere (password change, disable).
-  sessionVersion     Int           @default(0)
+  sessionVersion     Int              @default(0)
   lastLoginAt        DateTime?
-  holds              UnitHold[]    @relation("HoldOwner")
-  releasedHolds      UnitHold[]    @relation("HoldReleasedBy")
-  offers             SalesOffer[]  @relation("OfferOwner")
-  approvedOffers     SalesOffer[]  @relation("OfferApprover")
-  cancelledOffers    SalesOffer[]  @relation("OfferCanceller")
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  holds              UnitHold[]       @relation("HoldOwner")
+  releasedHolds      UnitHold[]       @relation("HoldReleasedBy")
+  offers             SalesOffer[]     @relation("OfferOwner")
+  approvedOffers     SalesOffer[]     @relation("OfferApprover")
+  cancelledOffers    SalesOffer[]     @relation("OfferCanceller")
+  clients            Client[]         @relation("ClientOwner")
+  clientActivities   ClientActivity[] @relation("ActivityAuthor")
+  comparisons        Comparison[]     @relation("ComparisonOwner")
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
 
   @@index([developerId, status])
 }
@@ -718,19 +742,25 @@ model UnitHold {
   salesAccountId String
   /// Restrict: holds are history. src/app/admin/actions.ts deleteDeveloper clears them first.
   salesAccount   SalesAccount       @relation("HoldOwner", fields: [salesAccountId], references: [id], onDelete: Restrict)
-  /// Who the unit is held for, until phase 4 adds clients.
+  /// Who the unit is held for, as typed (or the client's name when a client is attached). «عميل محذوف» once the client is erased.
   clientNote     String?            @db.VarChar(200)
+  /// The client the hold is for, if any. Null once the client is erased (src/lib/sales/client-erasure.ts).
+  clientId       String?
+  client         Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
   expiresAt      DateTime
   status         HoldStatus         @default(ACTIVE)
   /// The salesperson (holder or team lead) who cancelled it.
   releasedById   String?
   releasedBy     SalesAccount?      @relation("HoldReleasedBy", fields: [releasedById], references: [id], onDelete: SetNull)
   releaseReason  HoldReleaseReason?
+  /// When the holder confirmed it (status CONVERTED): a sale on the team page.
+  convertedAt    DateTime?
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
   @@index([salesAccountId, status])
   @@index([unitId, status])
+  @@index([clientId])
 }
 
 /// One line of a plan's custom schedule (spec section 4). Written from the notation in
@@ -768,10 +798,13 @@ model SalesOffer {
   /// Null once the plan is deleted (a portal approval replaces all plans). The snapshot has its fingerprint.
   paymentPlanId  String?
   paymentPlan    PaymentPlan?   @relation(fields: [paymentPlanId], references: [id], onDelete: SetNull)
-  /// Who the offer is for, typed by the salesperson until phase 4 adds clients (a clientId joins these then).
+  /// Who the offer is for, as issued: copied from the client. Erasing the client sets «عميل محذوف» and nulls phone and email.
   clientName     String         @db.VarChar(100)
   clientPhone    String?        @db.VarChar(40)
   clientEmail    String?        @db.VarChar(200)
+  /// The client the offer is for. Null for offers from before clients existed, or once the client is deleted.
+  clientId       String?
+  client         Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
   language       OfferLanguage  @default(ar)
   currency       Currency
   /// When the offer went out; for one that needed approval, when the team lead approved it.
@@ -800,4 +833,83 @@ model SalesOffer {
   @@index([developerId, status])
   @@index([unitId])
   @@index([paymentPlanId])
+  @@index([clientId])
+}
+
+/// A developer's client in AqarArena Sales (spec sections 3, 4 and 9). Owned by one salesperson; agents
+/// see their own, team leads the team's (src/lib/sales/scope.ts salesClientWhere). The developer owns
+/// the data; deleting a client erases it (src/lib/sales/client-erasure.ts): its file, and its name, phone
+/// and email on its offers (snapshots included) and holds.
+model Client {
+  id             String           @id @default(cuid())
+  developerId    String
+  developer      Developer        @relation(fields: [developerId], references: [id], onDelete: Cascade)
+  /// The owning salesperson. NoAction like offers: accounts are only removed with their developer, in
+  /// the same cascading statement.
+  ownerId        String
+  owner          SalesAccount     @relation("ClientOwner", fields: [ownerId], references: [id], onDelete: NoAction)
+  name           String           @db.VarChar(100)
+  /// As typed (digits normalised), to show and dial.
+  phone          String?          @db.VarChar(40)
+  /// The phone as one key (src/lib/sales/clients.ts phoneKey): 01…, +20 1… and 0020… are the same number.
+  /// Unique per developer when present: the partial index "Client_developerId_phoneKey_key" in the migration.
+  phoneKey       String?          @db.VarChar(20)
+  email          String?          @db.VarChar(200)
+  stage          ClientStage      @default(NEW)
+  nextFollowUpAt DateTime?
+  /// A standing note (what they are looking for); dated notes are NOTE lines of the file.
+  notes          String?          @db.VarChar(2000)
+  activities     ClientActivity[]
+  offers         SalesOffer[]
+  holds          UnitHold[]
+  comparisons    Comparison[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([developerId, ownerId, stage])
+  @@index([developerId, nextFollowUpAt])
+  @@index([ownerId, nextFollowUpAt])
+}
+
+/// One line of a client's file, written in the transaction of the event it records
+/// (src/lib/sales/activity-log.ts). Shown newest first.
+model ClientActivity {
+  id             String             @id @default(cuid())
+  clientId       String
+  client         Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// Who did it (for a hold that ran out or was ended by the company: its holder). NoAction: history.
+  salesAccountId String
+  salesAccount   SalesAccount       @relation("ActivityAuthor", fields: [salesAccountId], references: [id], onDelete: NoAction)
+  kind           ClientActivityKind
+  /// The offer, hold or comparison it is about. No foreign key: the line stays when they go.
+  refId          String?
+  /// The line as written then (src/lib/sales/client-activity.ts), so it reads the same later.
+  text           String             @db.VarChar(2000)
+  createdAt      DateTime           @default(now())
+
+  @@index([clientId, createdAt])
+}
+
+/// A comparison of 2 to 4 units for a client (spec section 5.5), opened by the client at /c/[token].
+/// `snapshot` freezes the units' figures (src/lib/sales/comparison.ts); only availability is read live.
+model Comparison {
+  id             String       @id @default(cuid())
+  /// 24 random bytes, base64url (32 characters), like an offer's.
+  token          String       @unique
+  developerId    String
+  developer      Developer    @relation(fields: [developerId], references: [id], onDelete: Cascade)
+  salesAccountId String
+  salesAccount   SalesAccount @relation("ComparisonOwner", fields: [salesAccountId], references: [id], onDelete: NoAction)
+  clientId       String?
+  client         Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  /// 2 to 4 (the CHECK "Comparison_units_count").
+  unitIds        String[]
+  snapshot       Json
+  /// First sent on WhatsApp: the client's file records it once.
+  sharedAt       DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([salesAccountId, createdAt])
+  @@index([developerId])
+  @@index([clientId])
 }

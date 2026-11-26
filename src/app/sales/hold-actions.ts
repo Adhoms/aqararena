@@ -18,9 +18,12 @@ export async function holdUnit(_: FormState, data: FormData): Promise<FormState>
   const f = new FormReader(data);
   const unitId = f.id("unitId");
   const clientNote = f.text("clientNote", { max: 200 });
+  const typedClient = f.raw("clientId");
+  const clientId = typedClient ? f.id("clientId") : null;
+  if (typedClient && !clientId) f.errors.clientId = "اختار العميل من القايمة";
   if (!f.ok) return f.result();
   if (!unitId) return NOT_FOUND;
-  const result = await createHold({ account: actor(me), unitId, clientNote });
+  const result = await createHold({ account: actor(me), unitId, clientNote, clientId });
   revalidatePath("/sales", "layout");
   return result;
 }

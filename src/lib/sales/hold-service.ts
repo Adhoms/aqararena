@@ -2,9 +2,12 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { formatDateTimeAr } from "@/lib/format";
+import { logActivity, type ActivityEntry } from "./activity-log";
+import type { Subject } from "./client-activity";
 import { isActiveHoldClash, isBusy } from "./hold-errors";
-import { canCancelHold, canConvertHold, effectiveHoldHours, holdExpiry, type AvailabilityValue, type HoldActor, type HoldFacts } from "./holds";
-import { holdInSales, salesUnitWhere } from "./scope";
+import { canCancelHold, canConvertHold, effectiveHoldHours, holdExpiry, type AvailabilityValue, type HoldActor, type HoldFacts, type HoldReleaseReasonValue } from "./holds";
+import { unitLabel } from "./labels";
+import { holdInSales, salesClientWhere, salesUnitWhere } from "./scope";
 
 // Temporary holds (spec section 6). Creating and converting a hold each run in one transaction that
 // locks the unit row first: a portal or admin status change also updates the unit row before it
@@ -63,12 +66,63 @@ export function liveHoldCount(units: Prisma.UnitWhereInput, now = new Date()) {
   return db.unitHold.count({ where: { ...liveHoldWhere(now), unit: units } });
 }
 
-/** Marks the expired ACTIVE holds among `where` as RELEASED (EXPIRED): "released the first time something touches it". */
-export function releaseExpired(client: Client | Tx, where: Prisma.UnitHoldWhereInput, now = new Date()) {
-  return client.unitHold.updateMany({
-    where: { AND: [where, { status: "ACTIVE", expiresAt: { lte: now } }] },
-    data: { status: "RELEASED", releaseReason: "EXPIRED" },
+/** How a hold ends: released for a reason (by someone, for a cancel), or converted by its holder. */
+type HoldEnd = { status: "RELEASED"; releaseReason: HoldReleaseReasonValue; releasedById?: string } | { status: "CONVERTED"; convertedAt: Date };
+
+/** The unit and project each client line names, read inside the transaction. */
+async function subjectsOf(tx: Tx, unitIds: string[]): Promise<Map<string, Subject>> {
+  const units = await tx.unit.findMany({
+    where: { id: { in: unitIds } },
+    select: { id: true, building: true, unitNumber: true, typology: { select: { project: { select: { nameAr: true } } } } },
   });
+  return new Map(units.map((u) => [u.id, { unit: unitLabel(u), project: u.typology.project.nameAr }]));
+}
+
+/**
+ * Ends the ACTIVE holds matching `where` and writes a line on the file of each one's client, in the same
+ * transaction (phase-4 decision 4). Every hold status change goes through here. updateManyAndReturn
+ * returns only the holds this statement changed, so a hold ended twice at the same moment gets one line.
+ * The line's author is whoever ended it, or the holder when it ran out or the company ended it. Each
+ * line is scoped to the holder's developer (logActivity's developerId): a hold's client is always one of
+ * the holder's own developer, and one call can end holds of several developers (an admin import).
+ */
+async function endHolds(tx: Tx, where: Prisma.UnitHoldWhereInput, end: HoldEnd): Promise<number> {
+  const ended = await tx.unitHold.updateManyAndReturn({
+    where: { AND: [where, { status: "ACTIVE" }] },
+    data: end,
+    select: { id: true, unitId: true, clientId: true, salesAccountId: true },
+  });
+  const withClient = ended.filter((h) => h.clientId !== null);
+  if (withClient.length) {
+    const subjects = await subjectsOf(tx, [...new Set(withClient.map((h) => h.unitId))]);
+    const holders = await tx.salesAccount.findMany({ where: { id: { in: [...new Set(withClient.map((h) => h.salesAccountId))] } }, select: { id: true, developerId: true } });
+    const developerOf = new Map(holders.map((a) => [a.id, a.developerId]));
+    const byDeveloper = new Map<string, ActivityEntry[]>();
+    for (const h of withClient) {
+      const subject = subjects.get(h.unitId);
+      const developerId = developerOf.get(h.salesAccountId);
+      if (!h.clientId || !subject || !developerId) continue;
+      const entries = byDeveloper.get(developerId) ?? [];
+      byDeveloper.set(developerId, entries);
+      entries.push({
+        clientId: h.clientId,
+        salesAccountId: end.status === "RELEASED" ? (end.releasedById ?? h.salesAccountId) : h.salesAccountId,
+        refId: h.id,
+        event: end.status === "CONVERTED" ? { type: "HOLD_CONVERTED", ...subject } : { type: "HOLD_RELEASED", reason: end.releaseReason, ...subject },
+      });
+    }
+    for (const [developerId, entries] of byDeveloper) await logActivity(tx, developerId, entries);
+  }
+  return ended.length;
+}
+
+/**
+ * Marks the expired ACTIVE holds among `where` as RELEASED (EXPIRED): "released the first time something
+ * touches it". Inside a transaction only (it writes client lines too); outside one, call it as
+ * `db.$transaction((tx) => releaseExpired(tx, …), TX_OPTIONS)`.
+ */
+export function releaseExpired(tx: Tx, where: Prisma.UnitHoldWhereInput, now = new Date()): Promise<number> {
+  return endHolds(tx, { AND: [where, { expiresAt: { lte: now } }] }, { status: "RELEASED", releaseReason: "EXPIRED" });
 }
 
 /** Takes a row lock on the unit for the rest of the transaction. */
@@ -106,8 +160,7 @@ async function releaseStrayHolds(tx: Tx, unitIds: string[]): Promise<number> {
     )
     .map((h) => h.id);
   if (!stray.length) return 0;
-  const { count } = await tx.unitHold.updateMany({ where: { id: { in: stray }, status: "ACTIVE" }, data: { status: "RELEASED", releaseReason: "OUT_OF_SALES" } });
-  return count;
+  return endHolds(tx, { id: { in: stray } }, { status: "RELEASED", releaseReason: "OUT_OF_SALES" });
 }
 
 /**
@@ -128,15 +181,14 @@ export async function releaseHoldsOutOfSales(tx: Tx, units: Prisma.UnitWhereInpu
 /** When a salesperson's account is disabled: releases their holds. Call it in the transaction that disables the account, after the update. */
 export async function releaseHoldsOfAccount(tx: Tx, salesAccountId: string, now = new Date()): Promise<number> {
   await releaseExpired(tx, { salesAccountId }, now);
-  const { count } = await tx.unitHold.updateMany({ where: { salesAccountId, status: "ACTIVE" }, data: { status: "RELEASED", releaseReason: "ACCOUNT_DISABLED" } });
-  return count;
+  return endHolds(tx, { salesAccountId }, { status: "RELEASED", releaseReason: "ACCOUNT_DISABLED" });
 }
 
 const OWN: HoldResult = { ok: false, message: "الوحدة دي محجوزة ليك بالفعل" };
 
-/** Holds `unitId` for the salesperson, for the project's (or developer's) hold hours. */
+/** Holds `unitId` for the salesperson, for the project's (or developer's) hold hours; optionally for one of their clients. */
 export async function createHold(
-  input: { account: HoldActor; unitId: string; clientNote: string | null },
+  input: { account: HoldActor; unitId: string; clientNote: string | null; clientId?: string | null },
   { client = db, now = new Date() }: Options = {},
 ): Promise<HoldResult> {
   const { account, unitId, clientNote } = input;
@@ -150,7 +202,12 @@ export async function createHold(
       await lockUnit(tx, unitId);
       const unit = await tx.unit.findFirst({
         where: { id: unitId, ...salesUnitWhere(account.developerId) },
-        select: { availability: true, typology: { select: { project: { select: { holdHours: true, developer: { select: { holdHours: true } } } } } } },
+        select: {
+          building: true,
+          unitNumber: true,
+          availability: true,
+          typology: { select: { project: { select: { nameAr: true, holdHours: true, developer: { select: { holdHours: true } } } } } },
+        },
       });
       if (!unit) return { ok: false, message: "الوحدة دي مش موجودة في مشروعات شركتك" };
       // 2. The salesperson's account must still be on. The share lock makes disabling the account
@@ -160,6 +217,14 @@ export async function createHold(
         WHERE "id" = ${account.id} AND "developerId" = ${account.developerId} AND "status" = 'ACTIVE'
         FOR SHARE`;
       if (!active.length) return { ok: false, message: "حسابك اتوقف. كلّم الشركة" };
+      // 2b. The client it is for, if any: one this salesperson may see (scope.ts). Key-share locked, so
+      //     a team lead deleting the client waits for this hold (logActivity takes the same lock again).
+      let forClient: { id: string; name: string } | null = null;
+      if (input.clientId) {
+        forClient = await tx.client.findFirst({ where: { id: input.clientId, ...salesClientWhere(account) }, select: { id: true, name: true } });
+        if (!forClient) return { ok: false, message: "العميل ده مش موجود" };
+        await tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${forClient.id} FOR KEY SHARE`;
+      }
       // 3. A hold whose time ran out no longer blocks the unit, and neither does one left from before
       //    the unit came to this developer (it should have been released then).
       await releaseExpired(tx, { unitId }, now);
@@ -178,7 +243,16 @@ export async function createHold(
       const project = unit.typology.project;
       const expiresAt = holdExpiry(now, effectiveHoldHours(project.holdHours, project.developer.holdHours));
       // 6. Insert. The partial unique index refuses a second ACTIVE hold (P2002) if one slipped past the lock.
-      await tx.unitHold.create({ data: { unitId, salesAccountId: account.id, clientNote, expiresAt } });
+      //    With a client and no note, the note is the client's name: it stays if the client is deleted.
+      const hold = await tx.unitHold.create({
+        data: { unitId, salesAccountId: account.id, clientId: forClient?.id ?? null, clientNote: clientNote ?? forClient?.name ?? null, expiresAt },
+        select: { id: true },
+      });
+      if (forClient) {
+        await logActivity(tx, account.developerId, [
+          { clientId: forClient.id, salesAccountId: account.id, refId: hold.id, event: { type: "HOLD_PLACED", unit: unitLabel(unit), project: project.nameAr, until: expiresAt } },
+        ]);
+      }
       return { ok: true, message: `اتحجزت ليك ✓ لحد ${formatDateTimeAr(expiresAt)}` };
     }, TX_OPTIONS);
   } catch (e) {
@@ -222,24 +296,18 @@ export async function convertHold(account: HoldActor, holdId: string, { client =
       const unit = await tx.unit.findFirst({ where: { id: hold.unitId, ...salesUnitWhere(account.developerId) }, select: { availability: true } });
       if (!unit) {
         // The unit left this developer's Sales inventory while the hold was being confirmed.
-        const released = await tx.unitHold.updateMany({ where: { id: hold.id, status: "ACTIVE" }, data: { status: "RELEASED", releaseReason: "OUT_OF_SALES" } });
-        return released.count ? { ok: false, message: "الوحدة مبقتش معروضة لفريق المبيعات، فالحجز ماتأكدش" } : OVER;
+        const released = await endHolds(tx, { id: hold.id }, { status: "RELEASED", releaseReason: "OUT_OF_SALES" });
+        return released ? { ok: false, message: "الوحدة مبقتش معروضة لفريق المبيعات، فالحجز ماتأكدش" } : OVER;
       }
       if (unit.availability !== "AVAILABLE") {
         // The unit left the market without its hold being released: end the hold now, so it doesn't
         // linger as ACTIVE on a reserved or sold unit. Status changes outside Sales are the
         // developer's, so the closest reason is PORTAL_STATUS_CHANGE.
-        const released = await tx.unitHold.updateMany({
-          where: { id: hold.id, status: "ACTIVE" },
-          data: { status: "RELEASED", releaseReason: "PORTAL_STATUS_CHANGE" },
-        });
-        return released.count ? { ok: false, message: "الوحدة مبقتش متاحة، فالحجز ماتأكدش" } : OVER;
+        const released = await endHolds(tx, { id: hold.id }, { status: "RELEASED", releaseReason: "PORTAL_STATUS_CHANGE" });
+        return released ? { ok: false, message: "الوحدة مبقتش متاحة، فالحجز ماتأكدش" } : OVER;
       }
-      const converted = await tx.unitHold.updateMany({
-        where: { id: hold.id, salesAccountId: account.id, status: "ACTIVE", expiresAt: { gt: now } },
-        data: { status: "CONVERTED" },
-      });
-      if (!converted.count) return OVER;
+      const converted = await endHolds(tx, { id: hold.id, salesAccountId: account.id, expiresAt: { gt: now } }, { status: "CONVERTED", convertedAt: now });
+      if (!converted) return OVER;
       await tx.unit.update({ where: { id: hold.unitId }, data: { availability: "RESERVED" } });
       return { ok: true, message: "الحجز اتأكد ✓ الوحدة بقت محجوزة" };
     }, TX_OPTIONS);
@@ -256,11 +324,16 @@ export async function cancelHold(account: HoldActor, holdId: string, { client = 
   if (!canCancelHold(account, hold, now)) {
     return hold.salesAccountId !== account.id && account.role !== "LEAD" ? { ok: false, message: "صاحب الحجز أو قائد الفريق بس هو اللي يقدر يلغيه" } : OVER;
   }
-  const { count } = await client.unitHold.updateMany({
-    where: { id: hold.id, status: "ACTIVE", expiresAt: { gt: now } },
-    data: { status: "RELEASED", releaseReason: "CANCELLED", releasedById: account.id },
-  });
-  return count ? { ok: true, message: "اتلغى الحجز ✓ الوحدة رجعت متاحة" } : OVER;
+  try {
+    const count = await client.$transaction(
+      (tx) => endHolds(tx, { id: hold.id, expiresAt: { gt: now } }, { status: "RELEASED", releaseReason: "CANCELLED", releasedById: account.id }),
+      TX_OPTIONS,
+    );
+    return count ? { ok: true, message: "اتلغى الحجز ✓ الوحدة رجعت متاحة" } : OVER;
+  } catch (e) {
+    if (isBusy(e)) return BUSY;
+    throw e;
+  }
 }
 
 /**
@@ -278,6 +351,5 @@ export async function releaseHoldsOfUnavailable(
   const ids = units.filter((u) => u.availability !== "AVAILABLE").map((u) => u.id);
   if (!ids.length) return 0;
   await releaseExpired(tx, { unitId: { in: ids } }, now);
-  const { count } = await tx.unitHold.updateMany({ where: { unitId: { in: ids }, status: "ACTIVE" }, data: { status: "RELEASED", releaseReason: reason } });
-  return count;
+  return endHolds(tx, { unitId: { in: ids } }, { status: "RELEASED", releaseReason: reason });
 }

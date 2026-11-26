@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { liveHoldWhere, releaseExpired, salesHoldWhere } from "./hold-service";
+import { liveHoldWhere, releaseExpired, salesHoldWhere, TX_OPTIONS } from "./hold-service";
 import type { HoldActor } from "./holds";
 import { salesUnitWhere } from "./scope";
 
@@ -29,6 +29,7 @@ const select = {
   releasedById: true,
   salesAccount: { select: { nameAr: true } },
   releasedBy: { select: { nameAr: true } },
+  client: { select: { id: true, name: true, ownerId: true } },
   unit: {
     select: {
       building: true,
@@ -53,7 +54,7 @@ export type MyHolds = {
 export async function myHolds(me: HoldActor, now = new Date()): Promise<MyHolds> {
   const visible = { unit: salesUnitWhere(me.developerId) } satisfies Prisma.UnitHoldWhereInput;
   // Expired holds are marked released the first time someone looks.
-  await releaseExpired(db, { salesAccount: { developerId: me.developerId } }, now);
+  await db.$transaction((tx) => releaseExpired(tx, { salesAccount: { developerId: me.developerId } }, now), TX_OPTIONS);
   const [mine, recent, team] = await Promise.all([
     db.unitHold.findMany({ where: { salesAccountId: me.id, ...visible, ...liveHoldWhere(now) }, orderBy: [{ expiresAt: "asc" }, { id: "asc" }], select }),
     db.unitHold.findMany({

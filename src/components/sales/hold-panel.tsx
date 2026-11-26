@@ -1,14 +1,30 @@
 import { AdminForm } from "@/components/admin/admin-form";
 import { holdUnit } from "@/app/sales/hold-actions";
 import { HOURS_NOUN, countAr, formatDateTimeAr } from "@/lib/format";
+import type { ClientOption } from "@/lib/sales/client-service";
 import type { SalesState } from "@/lib/sales/holds";
 import type { UnitHoldView } from "@/lib/sales/inventory";
 import type { SalesUser } from "@/lib/sales/session";
+import { Field, SALES_INPUT, describedBy } from "./field";
 import { CancelHoldButton, ConvertHoldButton } from "./hold-buttons";
 import { HoldStatus } from "./hold-status";
 
 /** The unit's temporary hold and what this salesperson may do: hold it, confirm or cancel their own, or (team lead) cancel a colleague's. */
-export function HoldPanel({ me, unitId, state, hold, hours }: { me: SalesUser; unitId: string; state: SalesState; hold: UnitHoldView | null; hours: number }) {
+export function HoldPanel({
+  me,
+  unitId,
+  state,
+  hold,
+  hours,
+  clients,
+}: {
+  me: SalesUser;
+  unitId: string;
+  state: SalesState;
+  hold: UnitHoldView | null;
+  hours: number;
+  clients: ClientOption[];
+}) {
   const mine = hold?.salesAccountId === me.id;
   return (
     <section aria-labelledby="hold-title" className="admin-panel flex flex-col gap-4">
@@ -26,21 +42,21 @@ export function HoldPanel({ me, unitId, state, hold, hours }: { me: SalesUser; u
             pendingLabel="جارٍ الحجز…"
           >
             <input type="hidden" name="unitId" value={unitId} />
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium text-ink">الحجز لمين؟ (اختياري)</span>
-              {/* 16 px on a phone so iOS doesn't zoom into the field; 44 px tall to tap. */}
-              <input
-                name="clientNote"
-                maxLength={200}
-                autoComplete="off"
-                aria-describedby="hold-note-hint"
-                className="admin-input min-h-11 text-base sm:min-h-10 sm:text-sm"
-              />
-              <span id="hold-note-hint" className="text-xs text-muted">
-                اسم العميل أو ملاحظة ليك، لحد ٢٠٠ حرف. بتبان ليك ولقادة الفريق بس.
-              </span>
-              <span data-error-for="clientNote" className="text-xs text-red-700 empty:hidden dark:text-red-300" />
-            </label>
+            {clients.length > 0 && (
+              <Field name="clientId" id="hold-client" label="العميل (اختياري)" hint="الحجز هيتسجّل في ملف العميل.">
+                <select id="hold-client" name="clientId" defaultValue="" aria-describedby={describedBy("hold-client")} className={SALES_INPUT}>
+                  <option value="">من غير عميل</option>
+                  {clients.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.phone ? `${c.name} · \u2068${c.phone}\u2069` : c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field name="clientNote" id="hold-note" label="ملاحظة (اختياري)" hint="اسم العميل أو ملاحظة ليك، لحد ٢٠٠ حرف. بتبان ليك ولقادة الفريق بس.">
+              <input id="hold-note" name="clientNote" maxLength={200} autoComplete="off" aria-describedby={describedBy("hold-note")} className={SALES_INPUT} />
+            </Field>
             <p className="m-0 text-xs leading-relaxed text-pretty text-muted">
               الوحدة هتبان «محجوزة مؤقتًا» لكل الفريق لحد ما تأكد الحجز أو تلغيه. لو الوقت خلص من غير تأكيد بترجع متاحة لوحدها.
             </p>

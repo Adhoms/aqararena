@@ -13,7 +13,21 @@ import { requireSales } from "@/lib/sales/session";
 export const metadata: Metadata = { title: "حجوزاتي" };
 
 /** One hold. `linked` false: Sales no longer shows the unit, so it is named without a link to its page. */
-function HoldItem({ h, detail, tone, linked = true, children }: { h: HoldRow; detail: ReactNode; tone?: "good"; linked?: boolean; children?: ReactNode }) {
+function HoldItem({
+  h,
+  viewer,
+  detail,
+  tone,
+  linked = true,
+  children,
+}: {
+  h: HoldRow;
+  viewer: { id: string; role: "AGENT" | "LEAD" };
+  detail: ReactNode;
+  tone?: "good";
+  linked?: boolean;
+  children?: ReactNode;
+}) {
   const t = h.unit.typology;
   const name = (
     <>
@@ -37,9 +51,16 @@ function HoldItem({ h, detail, tone, linked = true, children }: { h: HoldRow; de
           <bdi dir="ltr">{t.code}</bdi> · {t.nameAr ?? subTypeSingular(t.subType)}
         </span>
         <span className={`text-sm ${tone === "good" ? "text-brand" : "text-body"}`}>{detail}</span>
-        {h.clientNote && (
+        {(h.client || h.clientNote) && (
           <span className="text-sm break-words text-muted">
-            الحجز لـ: <bdi>{h.clientNote}</bdi>
+            الحجز لـ:{" "}
+            {h.client && (h.client.ownerId === viewer.id || viewer.role === "LEAD") ? (
+              <Link href={`/sales/clients/${h.client.id}`}>
+                <bdi>{h.client.name}</bdi>
+              </Link>
+            ) : (
+              <bdi>{h.clientNote}</bdi>
+            )}
           </span>
         )}
       </div>
@@ -70,7 +91,7 @@ export default async function SalesHoldsPage() {
           ) : (
             <List>
               {mine.map((h) => (
-                <HoldItem key={h.id} h={h} detail={`لحد ${formatDateTimeAr(h.expiresAt)}`}>
+                <HoldItem key={h.id} h={h} viewer={me} detail={`لحد ${formatDateTimeAr(h.expiresAt)}`}>
                   <ConvertHoldButton holdId={h.id} />
                   <CancelHoldButton holdId={h.id} />
                 </HoldItem>
@@ -86,7 +107,7 @@ export default async function SalesHoldsPage() {
             ) : (
               <List>
                 {team.map((h) => (
-                  <HoldItem key={h.id} h={h} detail={`${h.salesAccount.nameAr} · لحد ${formatDateTimeAr(h.expiresAt)}`}>
+                  <HoldItem key={h.id} h={h} viewer={me} detail={`${h.salesAccount.nameAr} · لحد ${formatDateTimeAr(h.expiresAt)}`}>
                     <CancelHoldButton holdId={h.id} holder={h.salesAccount.nameAr} />
                   </HoldItem>
                 ))}
@@ -104,6 +125,7 @@ export default async function SalesHoldsPage() {
                 <HoldItem
                   key={h.id}
                   h={h}
+                  viewer={me}
                   linked={h.inSales}
                   tone={h.status === "CONVERTED" ? "good" : undefined}
                   detail={`${holdOutcome(h)}${h.releasedBy && h.releasedById !== h.salesAccountId ? ` بواسطة ${h.releasedBy.nameAr}` : ""}${!h.inSales && h.releaseReason !== "OUT_OF_SALES" ? " · الوحدة مبقتش معروضة" : ""} · اتعمل ${formatDateAr(h.createdAt)}`}

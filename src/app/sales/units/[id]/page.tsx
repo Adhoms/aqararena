@@ -12,6 +12,7 @@ import { SalesShell } from "@/components/sales/sales-shell";
 import { StateBadge } from "@/components/sales/state-badge";
 import { formatNumber } from "@/lib/format";
 import { planLabel, plansForType } from "@/lib/sales/budget";
+import { myClientOptions } from "@/lib/sales/client-service";
 import { loadSalesUnit, salesPlans } from "@/lib/sales/inventory";
 import { finishingLabel, floorLabel, orientationLabel, subTypeSingular, viewLabel } from "@/lib/sales/labels";
 import { requireSales } from "@/lib/sales/session";
@@ -35,9 +36,11 @@ const isPdf = (url: string) => /\.pdf(\?|$)/i.test(url);
 export default async function SalesUnitPage({ params }: PageProps<"/sales/units/[id]">) {
   const me = await requireSales();
   const { id } = await params;
-  const unit = /^[a-z0-9]{10,40}$/i.test(id) ? await loadSalesUnit({ id: me.id, role: me.role, developerId: me.developer.id }, id) : null;
+  const actor = { id: me.id, role: me.role, developerId: me.developer.id };
+  const unit = /^[a-z0-9]{10,40}$/i.test(id) ? await loadSalesUnit(actor, id) : null;
   if (!unit) notFound();
-  const plans = plansForType((await salesPlans(me.developer.id, [unit.project.id])).get(unit.project.id) ?? [], unit.typologyId);
+  const [plansByProject, clients] = await Promise.all([salesPlans(me.developer.id, [unit.project.id]), myClientOptions(actor)]);
+  const plans = plansForType(plansByProject.get(unit.project.id) ?? [], unit.typologyId);
   const t = unit.type;
   const facts: [string, ReactNode][] = [
     [
@@ -83,7 +86,7 @@ export default async function SalesUnitPage({ params }: PageProps<"/sales/units/
       <div className="flex flex-col gap-6 lg:flex-row">
         <div className="lg:order-last lg:w-80 lg:shrink-0">
           <div className="lg:sticky lg:top-20">
-            <HoldPanel me={me} unitId={unit.id} state={unit.state} hold={unit.hold} hours={unit.project.holdHours} />
+            <HoldPanel me={me} unitId={unit.id} state={unit.state} hold={unit.hold} hours={unit.project.holdHours} clients={clients} />
           </div>
         </div>
 

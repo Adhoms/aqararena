@@ -1084,11 +1084,14 @@ export type ActivityEntry = { clientId: string; salesAccountId: string; refId?: 
  * transaction of the event it records (phase-4 decision 4), after the event's own writes. It first
  * share-locks the clients' rows (FOR KEY SHARE), so a team lead deleting one of them at this moment
  * waits for this transaction; a client deleted a moment earlier simply gets no line.
+ * `developerId` is the acting salesperson's developer: a client of any other developer gets no line,
+ * whatever id reached here (nothing crosses developers, spec section 3).
  */
-export async function logActivity(tx: Prisma.TransactionClient, entries: ActivityEntry[]): Promise<void> {
+export async function logActivity(tx: Prisma.TransactionClient, developerId: string, entries: ActivityEntry[]): Promise<void> {
   if (!entries.length) return;
   const ids = [...new Set(entries.map((e) => e.clientId))];
-  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Client" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR KEY SHARE`;
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Client" WHERE "id" = ANY(${ids}) AND "developerId" = ${developerId} ORDER BY "id" FOR KEY SHARE`;
   const alive = new Set(rows.map((r) => r.id));
   const data = entries
     .filter((e) => alive.has(e.clientId))
@@ -1329,7 +1332,7 @@ export async function updateClientStatus(me: ClientActor, id: string, s: { stage
     const before = await tx.client.findUniqueOrThrow({ where: { id: found.id }, select: { stage: true } });
     await tx.client.update({ where: { id: found.id }, data: { stage: s.stage, nextFollowUpAt: s.nextFollowUpAt } });
     if (before.stage !== s.stage) {
-      await logActivity(tx, [{ clientId: found.id, salesAccountId: me.id, event: { type: "STAGE", from: before.stage, to: s.stage } }]);
+      await logActivity(tx, me.developerId, [{ clientId: found.id, salesAccountId: me.id, event: { type: "STAGE", from: before.stage, to: s.stage } }]);
     }
     return { ok: true, message: "اتحفظ ✓" };
   }, TX_OPTIONS);
@@ -1340,7 +1343,7 @@ export async function addClientNote(me: ClientActor, id: string, text: string): 
   return db.$transaction(async (tx): Promise<ActionResult> => {
     const found = await tx.client.findFirst({ where: { id, ...salesClientWhere(me) }, select: { id: true } });
     if (!found) return GONE;
-    await logActivity(tx, [{ clientId: found.id, salesAccountId: me.id, event: { type: "NOTE", text } }]);
+    await logActivity(tx, me.developerId, [{ clientId: found.id, salesAccountId: me.id, event: { type: "NOTE", text } }]);
     // The list puts the client just touched first.
     await tx.client.update({ where: { id: found.id }, data: { updatedAt: new Date() } });
     return { ok: true, message: "الملاحظة اتسجّلت ✓" };
@@ -1360,7 +1363,7 @@ export async function transferClient(lead: ClientActor, id: string, toId: string
     if (!target) return { ok: false, message: "اختار سيلز شغّال من فريقك" };
     if (target.id === current.ownerId) return { ok: false, message: `العميل عند ${target.nameAr} بالفعل` };
     await tx.client.update({ where: { id: found.id }, data: { ownerId: target.id } });
-    await logActivity(tx, [{ clientId: found.id, salesAccountId: lead.id, event: { type: "TRANSFER", from: current.owner.nameAr, to: target.nameAr } }]);
+    await logActivity(tx, lead.developerId, [{ clientId: found.id, salesAccountId: lead.id, event: { type: "TRANSFER", from: current.owner.nameAr, to: target.nameAr } }]);
     return { ok: true, message: `العميل اتنقل لـ ${target.nameAr} ✓` };
   }, TX_OPTIONS);
 }
@@ -1482,7 +1485,9 @@ async function subjectsOf(tx: Tx, unitIds: string[]): Promise<Map<string, Subjec
  * Ends the ACTIVE holds matching `where` and writes a line on the file of each one's client, in the same
  * transaction (phase-4 decision 4). Every hold status change goes through here. updateManyAndReturn
  * returns only the holds this statement changed, so a hold ended twice at the same moment gets one line.
- * The line's author is whoever ended it, or the holder when it ran out or the company ended it.
+ * The line's author is whoever ended it, or the holder when it ran out or the company ended it. Each
+ * line is scoped to the holder's developer (logActivity's developerId): a hold's client is always one of
+ * the holder's own developer, and one call can end holds of several developers (an admin import).
  */
 async function endHolds(tx: Tx, where: Prisma.UnitHoldWhereInput, end: HoldEnd): Promise<number> {
   const ended = await tx.unitHold.updateManyAndReturn({
@@ -1493,10 +1498,15 @@ async function endHolds(tx: Tx, where: Prisma.UnitHoldWhereInput, end: HoldEnd):
   const withClient = ended.filter((h) => h.clientId !== null);
   if (withClient.length) {
     const subjects = await subjectsOf(tx, [...new Set(withClient.map((h) => h.unitId))]);
-    const entries: ActivityEntry[] = [];
+    const holders = await tx.salesAccount.findMany({ where: { id: { in: [...new Set(withClient.map((h) => h.salesAccountId))] } }, select: { id: true, developerId: true } });
+    const developerOf = new Map(holders.map((a) => [a.id, a.developerId]));
+    const byDeveloper = new Map<string, ActivityEntry[]>();
     for (const h of withClient) {
       const subject = subjects.get(h.unitId);
-      if (!h.clientId || !subject) continue;
+      const developerId = developerOf.get(h.salesAccountId);
+      if (!h.clientId || !subject || !developerId) continue;
+      const entries = byDeveloper.get(developerId) ?? [];
+      byDeveloper.set(developerId, entries);
       entries.push({
         clientId: h.clientId,
         salesAccountId: end.status === "RELEASED" ? (end.releasedById ?? h.salesAccountId) : h.salesAccountId,
@@ -1504,7 +1514,7 @@ async function endHolds(tx: Tx, where: Prisma.UnitHoldWhereInput, end: HoldEnd):
         event: end.status === "CONVERTED" ? { type: "HOLD_CONVERTED", ...subject } : { type: "HOLD_RELEASED", reason: end.releaseReason, ...subject },
       });
     }
-    await logActivity(tx, entries);
+    for (const [developerId, entries] of byDeveloper) await logActivity(tx, developerId, entries);
   }
   return ended.length;
 }
@@ -1593,7 +1603,7 @@ and replace step 6:
         select: { id: true },
       });
       if (forClient) {
-        await logActivity(tx, [
+        await logActivity(tx, account.developerId, [
           { clientId: forClient.id, salesAccountId: account.id, refId: hold.id, event: { type: "HOLD_PLACED", unit: unitLabel(unit), project: project.nameAr, until: expiresAt } },
         ]);
       }
@@ -1914,7 +1924,7 @@ In `createOffer`'s transaction, after `if (!decision.ok) return decision;`, pick
         },
         select: { id: true },
       });
-      await logActivity(tx, [
+      await logActivity(tx, me.developerId, [
         {
           clientId: forClient.id,
           salesAccountId: me.id,
@@ -1941,7 +1951,7 @@ and in its `catch`, before `isMissingReference`:
 
 ```ts
       if (count && offer.clientId) {
-        await logActivity(tx, [{ clientId: offer.clientId, salesAccountId: lead.id, refId: offer.id, event: { type: "OFFER_APPROVED", unit: snap.unit.label, project: snap.project.nameAr } }]);
+        await logActivity(tx, lead.developerId, [{ clientId: offer.clientId, salesAccountId: lead.id, refId: offer.id, event: { type: "OFFER_APPROVED", unit: snap.unit.label, project: snap.project.nameAr } }]);
       }
       return count ? { ok: true, message: "اتوافق ✓ والعرض بقى ساري" } : DECIDED;
 ```
@@ -1971,7 +1981,7 @@ export async function cancelOfferTx(tx: Tx, actor: OfferActor, offer: CancelFact
   if (log && count && offer.clientId && snap) {
     // A team lead turning down a colleague's request rejects it; anything else cancels.
     const type = pending && offer.salesAccountId !== actor.id ? "OFFER_REJECTED" : "OFFER_CANCELLED";
-    await logActivity(tx, [{ clientId: offer.clientId, salesAccountId: actor.id, refId: offer.id, event: { type, unit: snap.unit.label, project: snap.project.nameAr } }]);
+    await logActivity(tx, actor.developerId, [{ clientId: offer.clientId, salesAccountId: actor.id, refId: offer.id, event: { type, unit: snap.unit.label, project: snap.project.nameAr } }]);
   }
   return { count, oldPdf: count ? (row?.pdfUrl ?? null) : null };
 }
@@ -2022,7 +2032,7 @@ Its behaviour for the salesperson and the team lead is phase 3's, unchanged; onl
       WHERE "id" = ${offer.id} AND "salesAccountId" = ${me.id} AND "developerId" = ${me.developerId}
         AND "status" = 'ISSUED' AND NOT (${channel}::"OfferChannel" = ANY("sentVia"))`;
     if (offer.clientId && snap) {
-      await logActivity(tx, [{ clientId: offer.clientId, salesAccountId: me.id, refId: offer.id, event: { type: "OFFER_SHARED", channel, unit: snap.unit.label, project: snap.project.nameAr } }]);
+      await logActivity(tx, me.developerId, [{ clientId: offer.clientId, salesAccountId: me.id, refId: offer.id, event: { type: "OFFER_SHARED", channel, unit: snap.unit.label, project: snap.project.nameAr } }]);
     }
   }, TX_OPTIONS);
 }
@@ -3498,7 +3508,7 @@ export async function createComparison(me: ClientActor, input: { unitIds: string
       },
       select: { id: true },
     });
-    if (clientId) await logActivity(tx, [{ clientId, salesAccountId: me.id, refId: comparison.id, event: { type: "COMPARISON_CREATED", units: units.length } }]);
+    if (clientId) await logActivity(tx, me.developerId, [{ clientId, salesAccountId: me.id, refId: comparison.id, event: { type: "COMPARISON_CREATED", units: units.length } }]);
     return { ok: true, id: comparison.id };
   }, TX_OPTIONS);
 }
@@ -3546,7 +3556,7 @@ export async function recordComparisonShare(me: ClientActor, id: string, now = n
     if (!row) return;
     const { count } = await tx.comparison.updateMany({ where: { id: row.id, sharedAt: null }, data: { sharedAt: now } });
     if (count && row.clientId) {
-      await logActivity(tx, [{ clientId: row.clientId, salesAccountId: me.id, refId: row.id, event: { type: "COMPARISON_SHARED", units: row.unitIds.length } }]);
+      await logActivity(tx, me.developerId, [{ clientId: row.clientId, salesAccountId: me.id, refId: row.id, event: { type: "COMPARISON_SHARED", units: row.unitIds.length } }]);
     }
   }, TX_OPTIONS);
 }
@@ -4975,6 +4985,8 @@ git commit -m "Team leads export the team's clients as CSV: UTF-8 with a BOM, fo
 - Create: `scripts/client-scope.ts`
 
 The unit tests (Tasks 3 and 4) prove the rules and the `where` clauses; this script proves the services apply them, on the throwaway database, with the real code (decision 10). It follows `scripts/hold-race.ts`: refuses any database not on this machine, cleans up after itself.
+
+**It must also cover `logActivity`'s skip and scoping** (added in the review of Tasks 1–5): called directly inside a transaction with the developer X salesperson's `developerId` and three entries (a client of X, a client of developer Y, an id that doesn't exist), it writes exactly one line, on X's client, and none on Y's; and a line for a client deleted just before is skipped without an error. Add these assertions to the script below (it imports `logActivity` from `../src/lib/sales/activity-log`).
 
 - [ ] **Step 1: The script**
 

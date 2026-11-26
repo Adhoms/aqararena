@@ -57,12 +57,12 @@ export function salesClientWhere(me: ScopeActor): Prisma.ClientWhereInput {
 }
 
 /**
- * Every client of `developerId`'s team, whoever owns it. Only for the one-client-per-phone check (a phone
- * typed for a new client is looked up across the team, to say whose client it is); lists, pages and
+ * Every client of `me`'s team, whoever owns it, agent or lead. Only for the one-client-per-phone check (a
+ * phone typed for a new client is looked up across the team, to say whose client it is); lists, pages and
  * actions use salesClientWhere.
  */
-export function teamClientWhere(developerId: string): Prisma.ClientWhereInput {
-  return { developerId, owner: { developerId } };
+export function teamClientWhere(me: ScopeActor): Prisma.ClientWhereInput {
+  return { developerId: me.developerId, owner: { developerId: me.developerId } };
 }
 
 /** Comparisons `me` may open in Sales: an agent their own, a team lead the team's. */
@@ -71,12 +71,12 @@ export function salesComparisonWhere(me: ScopeActor): Prisma.ComparisonWhereInpu
   return me.role === "LEAD" ? team : { ...team, salesAccountId: me.id };
 }
 
-/** Holds made by `developerId`'s own salespeople, live or not (the team page's figures). */
-export function teamHoldWhere(developerId: string): Prisma.UnitHoldWhereInput {
-  return { salesAccount: { developerId } };
+/** Holds made by the salespeople of `me`'s developer, live or not (the team page's figures). */
+export function teamHoldWhere(me: ScopeActor): Prisma.UnitHoldWhereInput {
+  return { salesAccount: { developerId: me.developerId } };
 }
 
-/** Who a team lead may hand a client to: an active salesperson of the same developer. */
-export function transferTargetWhere(developerId: string): Prisma.SalesAccountWhereInput {
-  return { developerId, status: "ACTIVE" };
+/** Who a team lead (`me`) may hand a client to: an active salesperson of the same developer. */
+export function transferTargetWhere(me: ScopeActor): Prisma.SalesAccountWhereInput {
+  return { developerId: me.developerId, status: "ACTIVE" };
 }

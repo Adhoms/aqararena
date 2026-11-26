@@ -103,8 +103,10 @@ test("clients: an agent gets their own, a lead the whole team's, nobody another 
 });
 
 test("the phone check looks across one team, never another developer's", () => {
-  assert.deepEqual(clientRows.filter((c) => matches(teamClientWhere("devX"), c)).map((c) => c.id), ["mine", "colleague's", "lead's"]);
-  assert.deepEqual(clientRows.filter((c) => matches(teamClientWhere("devY"), c)).map((c) => c.id), ["devY's"]);
+  const team = (me: ScopeActor) => clientRows.filter((c) => matches(teamClientWhere(me), c)).map((c) => c.id);
+  assert.deepEqual(team(agentX), ["mine", "colleague's", "lead's"], "an agent's phone check sees the whole team");
+  assert.deepEqual(team(leadX), ["mine", "colleague's", "lead's"]);
+  assert.deepEqual(team(leadY), ["devY's"]);
 });
 
 test("comparisons: an agent opens their own, a lead the team's", () => {
@@ -119,7 +121,28 @@ test("comparisons: an agent opens their own, a lead the team's", () => {
   assert.deepEqual(seen(leadY), ["devY's"]);
 });
 
-test("team figures count the developer's own salespeople; clients go only to its active ones", () => {
-  assert.deepEqual(teamHoldWhere("devX"), { salesAccount: { developerId: "devX" } });
-  assert.deepEqual(transferTargetWhere("devX"), { developerId: "devX", status: "ACTIVE" });
+test("team figures count holds by the developer's own salespeople, whoever's unit and whatever their state", () => {
+  const rows = [
+    { id: "mine, live", status: "ACTIVE", salesAccount: { developerId: "devX" } },
+    { id: "colleague's, sold", status: "CONVERTED", salesAccount: { developerId: "devX" } },
+    { id: "colleague's, ended", status: "RELEASED", salesAccount: { developerId: "devX" } },
+    { id: "devY's", status: "ACTIVE", salesAccount: { developerId: "devY" } },
+  ];
+  const counted = (me: ScopeActor) => rows.filter((r) => matches(teamHoldWhere(me), r)).map((r) => r.id);
+  assert.deepEqual(counted(leadX), ["mine, live", "colleague's, sold", "colleague's, ended"]);
+  assert.deepEqual(counted(leadY), ["devY's"]);
+  assert.deepEqual(teamHoldWhere(leadX), { salesAccount: { developerId: "devX" } });
+});
+
+test("a client goes only to an active salesperson of the same developer", () => {
+  const rows = [
+    { id: "a1", developerId: "devX", status: "ACTIVE" },
+    { id: "a2", developerId: "devX", status: "ACTIVE" },
+    { id: "off", developerId: "devX", status: "DISABLED" },
+    { id: "lY", developerId: "devY", status: "ACTIVE" },
+  ];
+  const targets = (me: ScopeActor) => rows.filter((r) => matches(transferTargetWhere(me), r)).map((r) => r.id);
+  assert.deepEqual(targets(leadX), ["a1", "a2"], "a disabled account and another developer's never");
+  assert.deepEqual(targets(leadY), ["lY"]);
+  assert.deepEqual(transferTargetWhere(leadX), { developerId: "devX", status: "ACTIVE" });
 });

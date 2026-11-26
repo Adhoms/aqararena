@@ -800,8 +800,10 @@ test("clients: an agent gets their own, a lead the whole team's, nobody another 
 });
 
 test("the phone check looks across one team, never another developer's", () => {
-  assert.deepEqual(clientRows.filter((c) => matches(teamClientWhere("devX"), c)).map((c) => c.id), ["mine", "colleague's", "lead's"]);
-  assert.deepEqual(clientRows.filter((c) => matches(teamClientWhere("devY"), c)).map((c) => c.id), ["devY's"]);
+  const team = (me: ScopeActor) => clientRows.filter((c) => matches(teamClientWhere(me), c)).map((c) => c.id);
+  assert.deepEqual(team(agentX), ["mine", "colleague's", "lead's"], "an agent's phone check sees the whole team");
+  assert.deepEqual(team(leadX), ["mine", "colleague's", "lead's"]);
+  assert.deepEqual(team(leadY), ["devY's"]);
 });
 
 test("comparisons: an agent opens their own, a lead the team's", () => {
@@ -816,9 +818,30 @@ test("comparisons: an agent opens their own, a lead the team's", () => {
   assert.deepEqual(seen(leadY), ["devY's"]);
 });
 
-test("team figures count the developer's own salespeople; clients go only to its active ones", () => {
-  assert.deepEqual(teamHoldWhere("devX"), { salesAccount: { developerId: "devX" } });
-  assert.deepEqual(transferTargetWhere("devX"), { developerId: "devX", status: "ACTIVE" });
+test("team figures count holds by the developer's own salespeople, whoever's unit and whatever their state", () => {
+  const rows = [
+    { id: "mine, live", status: "ACTIVE", salesAccount: { developerId: "devX" } },
+    { id: "colleague's, sold", status: "CONVERTED", salesAccount: { developerId: "devX" } },
+    { id: "colleague's, ended", status: "RELEASED", salesAccount: { developerId: "devX" } },
+    { id: "devY's", status: "ACTIVE", salesAccount: { developerId: "devY" } },
+  ];
+  const counted = (me: ScopeActor) => rows.filter((r) => matches(teamHoldWhere(me), r)).map((r) => r.id);
+  assert.deepEqual(counted(leadX), ["mine, live", "colleague's, sold", "colleague's, ended"]);
+  assert.deepEqual(counted(leadY), ["devY's"]);
+  assert.deepEqual(teamHoldWhere(leadX), { salesAccount: { developerId: "devX" } });
+});
+
+test("a client goes only to an active salesperson of the same developer", () => {
+  const rows = [
+    { id: "a1", developerId: "devX", status: "ACTIVE" },
+    { id: "a2", developerId: "devX", status: "ACTIVE" },
+    { id: "off", developerId: "devX", status: "DISABLED" },
+    { id: "lY", developerId: "devY", status: "ACTIVE" },
+  ];
+  const targets = (me: ScopeActor) => rows.filter((r) => matches(transferTargetWhere(me), r)).map((r) => r.id);
+  assert.deepEqual(targets(leadX), ["a1", "a2"], "a disabled account and another developer's never");
+  assert.deepEqual(targets(leadY), ["lY"]);
+  assert.deepEqual(transferTargetWhere(leadX), { developerId: "devX", status: "ACTIVE" });
 });
 ```
 
@@ -845,12 +868,12 @@ export function salesClientWhere(me: ScopeActor): Prisma.ClientWhereInput {
 }
 
 /**
- * Every client of `developerId`'s team, whoever owns it. Only for the one-client-per-phone check (a phone
- * typed for a new client is looked up across the team, to say whose client it is); lists, pages and
+ * Every client of `me`'s team, whoever owns it, agent or lead. Only for the one-client-per-phone check (a
+ * phone typed for a new client is looked up across the team, to say whose client it is); lists, pages and
  * actions use salesClientWhere.
  */
-export function teamClientWhere(developerId: string): Prisma.ClientWhereInput {
-  return { developerId, owner: { developerId } };
+export function teamClientWhere(me: ScopeActor): Prisma.ClientWhereInput {
+  return { developerId: me.developerId, owner: { developerId: me.developerId } };
 }
 
 /** Comparisons `me` may open in Sales: an agent their own, a team lead the team's. */
@@ -859,14 +882,14 @@ export function salesComparisonWhere(me: ScopeActor): Prisma.ComparisonWhereInpu
   return me.role === "LEAD" ? team : { ...team, salesAccountId: me.id };
 }
 
-/** Holds made by `developerId`'s own salespeople, live or not (the team page's figures). */
-export function teamHoldWhere(developerId: string): Prisma.UnitHoldWhereInput {
-  return { salesAccount: { developerId } };
+/** Holds made by the salespeople of `me`'s developer, live or not (the team page's figures). */
+export function teamHoldWhere(me: ScopeActor): Prisma.UnitHoldWhereInput {
+  return { salesAccount: { developerId: me.developerId } };
 }
 
-/** Who a team lead may hand a client to: an active salesperson of the same developer. */
-export function transferTargetWhere(developerId: string): Prisma.SalesAccountWhereInput {
-  return { developerId, status: "ACTIVE" };
+/** Who a team lead (`me`) may hand a client to: an active salesperson of the same developer. */
+export function transferTargetWhere(me: ScopeActor): Prisma.SalesAccountWhereInput {
+  return { developerId: me.developerId, status: "ACTIVE" };
 }
 ```
 
@@ -1185,9 +1208,9 @@ const lockClient = (tx: Tx, id: string, mode: "KEY SHARE" | "UPDATE") =>
   mode === "UPDATE" ? tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${id} FOR UPDATE` : tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${id} FOR KEY SHARE`;
 
 /** The team's client with this phone, if any (decision 2: within one developer only). */
-function phoneOwner(client: Client | Tx, developerId: string, phoneKey: string, exceptId?: string) {
+function phoneOwner(client: Client | Tx, me: ClientActor, phoneKey: string, exceptId?: string) {
   return client.client.findFirst({
-    where: { ...teamClientWhere(developerId), phoneKey, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
+    where: { ...teamClientWhere(me), phoneKey, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
     select: { id: true, name: true, phone: true, email: true, ownerId: true, owner: { select: { nameAr: true } } },
   });
 }
@@ -1195,7 +1218,7 @@ function phoneOwner(client: Client | Tx, developerId: string, phoneKey: string, 
 /** «العميل ده مسجّل عند …» for a phone that is already a client of the team, or null. */
 export async function phoneTakenMessage(me: ClientActor, phoneKey: string | null, exceptId?: string): Promise<string | null> {
   if (!phoneKey) return null;
-  const taken = await phoneOwner(db, me.developerId, phoneKey, exceptId);
+  const taken = await phoneOwner(db, me, phoneKey, exceptId);
   return taken ? registeredWith(taken.owner.nameAr, taken.ownerId === me.id) : null;
 }
 
@@ -1359,7 +1382,7 @@ export async function transferClient(lead: ClientActor, id: string, toId: string
     await lockClient(tx, found.id, "UPDATE");
     const current = await tx.client.findUniqueOrThrow({ where: { id: found.id }, select: { ownerId: true, developerId: true, owner: { select: { nameAr: true } } } });
     if (!canTransferClient(lead, current)) return GONE;
-    const target = await tx.salesAccount.findFirst({ where: { id: toId, ...transferTargetWhere(lead.developerId) }, select: { id: true, nameAr: true } });
+    const target = await tx.salesAccount.findFirst({ where: { id: toId, ...transferTargetWhere(lead) }, select: { id: true, nameAr: true } });
     if (!target) return { ok: false, message: "اختار سيلز شغّال من فريقك" };
     if (target.id === current.ownerId) return { ok: false, message: `العميل عند ${target.nameAr} بالفعل` };
     await tx.client.update({ where: { id: found.id }, data: { ownerId: target.id } });
@@ -1384,7 +1407,7 @@ export function myClientOptions(me: ClientActor): Promise<ClientOption[]> {
 /** Who a team lead may hand a client to. */
 export async function transferTargets(lead: ClientActor) {
   if (lead.role !== "LEAD") return [];
-  return db.salesAccount.findMany({ where: transferTargetWhere(lead.developerId), orderBy: { nameAr: "asc" }, select: { id: true, nameAr: true, role: true } });
+  return db.salesAccount.findMany({ where: transferTargetWhere(lead), orderBy: { nameAr: "asc" }, select: { id: true, nameAr: true, role: true } });
 }
 
 /** The team's clients for a team lead's CSV (spec section 9). Nothing for anyone else. */
@@ -1418,7 +1441,7 @@ export async function pickClient(tx: Tx, me: ClientActor, choice: ClientChoice):
   }
   const typed = choice.new;
   if (typed.phoneKey) {
-    const taken = await phoneOwner(tx, me.developerId, typed.phoneKey);
+    const taken = await phoneOwner(tx, me, typed.phoneKey);
     if (taken && taken.ownerId !== me.id) return { ok: false, message: registeredWith(taken.owner.nameAr, false) };
     if (taken) {
       await lockClient(tx, taken.id, "KEY SHARE");
@@ -2270,7 +2293,7 @@ export async function deleteClient(lead: ClientActor, id: string, now = new Date
         });
       }
       offers = rows.length;
-      await tx.unitHold.updateMany({ where: { clientId: client.id, ...teamHoldWhere(lead.developerId) }, data: { clientNote: DELETED_CLIENT_NAME } });
+      await tx.unitHold.updateMany({ where: { clientId: client.id, ...teamHoldWhere(lead) }, data: { clientNote: DELETED_CLIENT_NAME } });
       await tx.client.delete({ where: { id: client.id } });
       return true;
     }, TX_OPTIONS);
@@ -4692,13 +4715,13 @@ export async function teamActivity(lead: ScopeActor, now = new Date()): Promise<
   const dev = lead.developerId;
   const since = sinceDays(now);
   // Holds whose time ran out are marked released first, so "live" means live.
-  await db.$transaction((tx) => releaseExpired(tx, teamHoldWhere(dev), now), TX_OPTIONS);
+  await db.$transaction((tx) => releaseExpired(tx, teamHoldWhere(lead), now), TX_OPTIONS);
   const [members, offers, holds, sales, live] = await Promise.all([
     db.salesAccount.findMany({ where: { developerId: dev }, select: { id: true, nameAr: true, role: true, status: true } }),
     // Offers that went out in the period (at once or on approval), as «ملفي» counts them.
     db.salesOffer.groupBy({ by: ["salesAccountId"], where: { ...salesOfferWhere(dev), wasIssued: true, issuedAt: { gte: since } }, _count: { _all: true } }),
-    db.unitHold.groupBy({ by: ["salesAccountId"], where: { ...teamHoldWhere(dev), createdAt: { gte: since } }, _count: { _all: true } }),
-    db.unitHold.groupBy({ by: ["salesAccountId"], where: { ...teamHoldWhere(dev), status: "CONVERTED", convertedAt: { gte: since } }, _count: { _all: true } }),
+    db.unitHold.groupBy({ by: ["salesAccountId"], where: { ...teamHoldWhere(lead), createdAt: { gte: since } }, _count: { _all: true } }),
+    db.unitHold.groupBy({ by: ["salesAccountId"], where: { ...teamHoldWhere(lead), status: "CONVERTED", convertedAt: { gte: since } }, _count: { _all: true } }),
     db.unitHold.groupBy({ by: ["salesAccountId"], where: { ...salesHoldWhere(dev, now), unit: salesUnitWhere(dev) }, _count: { _all: true } }),
   ]);
   return teamRows(members, { offers: byAccount(offers), holds: byAccount(holds), sales: byAccount(sales), live: byAccount(live) });

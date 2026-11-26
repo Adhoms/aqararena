@@ -63,7 +63,7 @@ That database is PGlite behind a socket: it runs **one transaction at a time** a
 - **`releaseExpired` is also called outside transactions** (`inventory.ts loadSalesUnit`, `my-holds.ts`). With a client line to write it must run in one: it now takes a transaction only, and those two callers wrap it in `db.$transaction`.
 - **`scripts/hold-race.ts`** calls `createHold({ account, unitId, clientNote })`: the new `clientId` is optional so it keeps compiling.
 - **A held unit's client note** (`UnitHold.clientNote`) is shown to the holder and team leads; when a hold is attached to a client and no note is typed, the client's name is written into the note (the holds list reads it). Erasing the client sets the note of every one of its holds to «عميل محذوف» (decision 1).
-- **`deleteDeveloper`** (`src/app/admin/actions.ts`) deletes the developer's holds first (they `RESTRICT` the salesperson), then the developer. The new tables point at `SalesAccount` with `NO ACTION` (checked at the end of the statement) and at `Developer` / `Client` with `CASCADE`, so the one cascading statement still removes everything, as it does for offers today. Task 22 checks it on the test database.
+- **`deleteDeveloper`** (`src/app/admin/actions.ts`) deletes the developer's holds first (they `RESTRICT` the salesperson), then the developer. `Client` and `Comparison` point at `SalesAccount` with `NO ACTION` and at `Developer` with `CASCADE`, like offers. `ClientActivity` points at `SalesAccount` with `CASCADE`, not `NO ACTION`: with `NO ACTION` the developer delete failed on the test database once a line existed (`ClientActivity_salesAccountId_fkey`; Postgres checked that key when the account row went, before the cascade through `Client` had removed the line). A sales account is never deleted on its own (checked: only the developer delete and the test scripts remove one), so cascading loses no history that would otherwise survive. With that, the one cascading statement removes everything. Checked on the test database while fixing Task 1 (a developer with a client, a line by another salesperson and a comparison deletes cleanly); Task 19 and Task 22 check it again.
 - **The Sales menu** (`sales-nav.tsx`) is a client component with no props; `SalesShell` is a server component used by every signed-in page. `SalesShell` becomes `async`, reads today's follow-up count and passes it with the role to `SalesNav`.
 - **Search result rows are whole links** (`unit-results.tsx`): the compare button sits beside the link in the same row, never inside it.
 - **`/o`'s layout lives under the token** (`src/app/o/[token]/layout.tsx`), not at `src/app/o/layout.tsx` as the phase-3 plan first said; `/c` follows the code.
@@ -242,9 +242,12 @@ model ClientActivity {
   id             String             @id @default(cuid())
   clientId       String
   client         Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  /// Who did it (for a hold that ran out or was ended by the company: its holder). NoAction: history.
+  /// Who did it (for a hold that ran out or was ended by the company: its holder). Cascade: a sales
+  /// account is only ever deleted with its developer (src/app/admin/actions.ts deleteDeveloper), and with
+  /// NoAction that one cascading statement fails here (Postgres checks this key when the account row goes,
+  /// before the client cascade has removed the line).
   salesAccountId String
-  salesAccount   SalesAccount       @relation("ActivityAuthor", fields: [salesAccountId], references: [id], onDelete: NoAction)
+  salesAccount   SalesAccount       @relation("ActivityAuthor", fields: [salesAccountId], references: [id], onDelete: Cascade)
   kind           ClientActivityKind
   /// The offer, hold or comparison it is about. No foreign key: the line stays when they go.
   refId          String?
@@ -298,8 +301,9 @@ Append to the new `migration.sql`:
 -- take part. src/lib/sales/hold-errors.ts isClientPhoneClash reads its name.
 CREATE UNIQUE INDEX "Client_developerId_phoneKey_key" ON "Client"("developerId", "phoneKey") WHERE "phoneKey" IS NOT NULL;
 
--- A comparison has 2 to 4 units (src/lib/sales/comparison.ts COMPARE_MIN / COMPARE_MAX). Never drop it.
-ALTER TABLE "Comparison" ADD CONSTRAINT "Comparison_units_count" CHECK (cardinality("unitIds") BETWEEN 2 AND 4);
+-- A comparison has 2 to 4 units (src/lib/sales/comparison.ts COMPARE_MIN / COMPARE_MAX). The column is nullable
+-- (Prisma makes list columns so) and a CHECK lets NULL through, so NULL is refused explicitly. Never drop it.
+ALTER TABLE "Comparison" ADD CONSTRAINT "Comparison_units_count" CHECK ("unitIds" IS NOT NULL AND cardinality("unitIds") BETWEEN 2 AND 4);
 
 -- Holds confirmed before this migration: their last change was the confirmation.
 UPDATE "UnitHold" SET "convertedAt" = "updatedAt" WHERE "status" = 'CONVERTED';
@@ -5116,7 +5120,7 @@ async function main() {
     assert.deepEqual(await db.unitHold.findUniqueOrThrow({ where: { id: hold.id }, select: { clientId: true, clientNote: true } }), { clientId: null, clientNote: DELETED_CLIENT_NAME });
     assert.equal((await db.comparison.findUniqueOrThrow({ where: { id: comparison.id }, select: { clientId: true } })).clientId, null);
 
-    // Deleting a developer still removes its accounts, clients and their lines in one cascade (NO ACTION is checked at the end).
+    // Deleting a developer still removes its accounts, clients and their lines in one cascade (ClientActivity cascades from its author too, Task 1).
     assert.ok((await addClientNote(leadY, inY.id, "ملاحظة")).ok);
     await db.developer.delete({ where: { id: devY } });
     devY = null;

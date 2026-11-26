@@ -103,7 +103,7 @@ ALTER TABLE "Client" ADD CONSTRAINT "Client_ownerId_fkey" FOREIGN KEY ("ownerId"
 ALTER TABLE "ClientActivity" ADD CONSTRAINT "ClientActivity_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "Client"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "ClientActivity" ADD CONSTRAINT "ClientActivity_salesAccountId_fkey" FOREIGN KEY ("salesAccountId") REFERENCES "SalesAccount"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
+ALTER TABLE "ClientActivity" ADD CONSTRAINT "ClientActivity_salesAccountId_fkey" FOREIGN KEY ("salesAccountId") REFERENCES "SalesAccount"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Comparison" ADD CONSTRAINT "Comparison_developerId_fkey" FOREIGN KEY ("developerId") REFERENCES "Developer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -120,8 +120,9 @@ ALTER TABLE "Comparison" ADD CONSTRAINT "Comparison_clientId_fkey" FOREIGN KEY (
 -- take part. src/lib/sales/hold-errors.ts isClientPhoneClash reads its name.
 CREATE UNIQUE INDEX "Client_developerId_phoneKey_key" ON "Client"("developerId", "phoneKey") WHERE "phoneKey" IS NOT NULL;
 
--- A comparison has 2 to 4 units (src/lib/sales/comparison.ts COMPARE_MIN / COMPARE_MAX). Never drop it.
-ALTER TABLE "Comparison" ADD CONSTRAINT "Comparison_units_count" CHECK (cardinality("unitIds") BETWEEN 2 AND 4);
+-- A comparison has 2 to 4 units (src/lib/sales/comparison.ts COMPARE_MIN / COMPARE_MAX). The column is nullable
+-- (Prisma makes list columns so) and a CHECK lets NULL through, so NULL is refused explicitly. Never drop it.
+ALTER TABLE "Comparison" ADD CONSTRAINT "Comparison_units_count" CHECK ("unitIds" IS NOT NULL AND cardinality("unitIds") BETWEEN 2 AND 4);
 
 -- Holds confirmed before this migration: their last change was the confirmation.
 UPDATE "UnitHold" SET "convertedAt" = "updatedAt" WHERE "status" = 'CONVERTED';

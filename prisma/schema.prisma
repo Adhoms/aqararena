@@ -877,9 +877,12 @@ model ClientActivity {
   id             String             @id @default(cuid())
   clientId       String
   client         Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  /// Who did it (for a hold that ran out or was ended by the company: its holder). NoAction: history.
+  /// Who did it (for a hold that ran out or was ended by the company: its holder). Cascade: a sales
+  /// account is only ever deleted with its developer (src/app/admin/actions.ts deleteDeveloper), and with
+  /// NoAction that one cascading statement fails here (Postgres checks this key when the account row goes,
+  /// before the client cascade has removed the line).
   salesAccountId String
-  salesAccount   SalesAccount       @relation("ActivityAuthor", fields: [salesAccountId], references: [id], onDelete: NoAction)
+  salesAccount   SalesAccount       @relation("ActivityAuthor", fields: [salesAccountId], references: [id], onDelete: Cascade)
   kind           ClientActivityKind
   /// The offer, hold or comparison it is about. No foreign key: the line stays when they go.
   refId          String?

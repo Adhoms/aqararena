@@ -44,3 +44,12 @@ test("every day of the year ends exactly where the next Cairo day starts", () =>
     assert.notEqual(cairoDate(end), cairoDate(now), now.toISOString());
   }
 });
+
+test("seconds and milliseconds (some browsers send them) are accepted and ignored", () => {
+  assert.equal(fromCairoLocal("2026-01-15T10:30:00")?.toISOString(), "2026-01-15T08:30:00.000Z");
+  assert.equal(fromCairoLocal("2026-01-15T10:30:45")?.toISOString(), "2026-01-15T08:30:00.000Z");
+  assert.equal(fromCairoLocal("2026-07-15T10:30:45.123")?.toISOString(), "2026-07-15T07:30:00.000Z");
+  for (const bad of ["2026-01-15T10:30:", "2026-01-15T10:30:5", "2026-01-15T10:30:00.", "2026-01-15T10:30:60", "2026-04-24T00:30:00"]) {
+    assert.equal(fromCairoLocal(bad), null, bad);
+  }
+});

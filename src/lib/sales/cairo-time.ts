@@ -24,12 +24,13 @@ export function toCairoLocal(at: Date): string {
 
 /**
  * What a datetime-local value typed in Cairo means. Null when it isn't a time, or doesn't exist that day
- * (the hour skipped in spring). An autumn time that happens twice reads as its first time.
+ * (the hour skipped in spring). An autumn time that happens twice reads as its first time. Seconds and
+ * milliseconds ("…T10:30:00", "…T10:30:00.000", which some browsers send) are accepted and ignored.
  */
 export function fromCairoLocal(value: string): Date | null {
-  const typed = value.trim();
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(typed);
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::[0-5]\d(?:\.\d{1,3})?)?$/.exec(value.trim());
   if (!m) return null;
+  const typed = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`;
   const asUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
   for (const offset of [3, 2]) {
     const at = new Date(asUtc - offset * HOUR);

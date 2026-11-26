@@ -19,7 +19,8 @@ export const ACTIVITY_KIND_LABELS: Record<ActivityKindValue, string> = {
 };
 
 export type ShareChannelValue = "WHATSAPP" | "TELEGRAM" | "EMAIL" | "DEVICE";
-export const CHANNEL_LABELS: Record<ShareChannelValue, string> = { WHATSAPP: "واتساب", TELEGRAM: "تليجرام", EMAIL: "الإيميل", DEVICE: "مشاركة من الموبايل" };
+/** How each share ends the line «عرض … اتبعت …»: on an app or by email, or from the phone's own share sheet. */
+export const CHANNEL_PHRASES: Record<ShareChannelValue, string> = { WHATSAPP: "على واتساب", TELEGRAM: "على تليجرام", EMAIL: "على الإيميل", DEVICE: "من الموبايل" };
 
 /** The unit and project a line is about. */
 export type Subject = { unit: string; project: string };
@@ -54,7 +55,7 @@ function line(e: ActivityEvent): { kind: ActivityKindValue; text: string } {
     case "OFFER_CANCELLED":
       return { kind: "OFFER", text: `اتلغى عرض ${on(e)}` };
     case "OFFER_SHARED":
-      return { kind: "OFFER", text: `عرض ${on(e)} اتبعت على ${CHANNEL_LABELS[e.channel]}` };
+      return { kind: "OFFER", text: `عرض ${on(e)} اتبعت ${CHANNEL_PHRASES[e.channel]}` };
     case "HOLD_PLACED":
       return { kind: "HOLD", text: `حجز مؤقت على ${on(e)} لحد ${formatDateTimeAr(e.until)}` };
     case "HOLD_CONVERTED":

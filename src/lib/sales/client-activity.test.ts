@@ -14,8 +14,9 @@ test("offers: issued, waiting, approved, rejected, cancelled and shared", () => 
   assert.deepEqual(describeActivity({ type: "OFFER_REJECTED", ...unit }), { kind: "OFFER", text: `اترفض خصم عرض ${on}` });
   assert.deepEqual(describeActivity({ type: "OFFER_CANCELLED", ...unit }), { kind: "OFFER", text: `اتلغى عرض ${on}` });
   assert.deepEqual(describeActivity({ type: "OFFER_SHARED", channel: "WHATSAPP", ...unit }), { kind: "OFFER", text: `عرض ${on} اتبعت على واتساب` });
-  assert.equal(describeActivity({ type: "OFFER_SHARED", channel: "DEVICE", ...unit }).text, `عرض ${on} اتبعت على مشاركة من الموبايل`);
+  assert.equal(describeActivity({ type: "OFFER_SHARED", channel: "DEVICE", ...unit }).text, `عرض ${on} اتبعت من الموبايل`);
   assert.equal(describeActivity({ type: "OFFER_SHARED", channel: "EMAIL", ...unit }).text, `عرض ${on} اتبعت على الإيميل`);
+  assert.equal(describeActivity({ type: "OFFER_SHARED", channel: "TELEGRAM", ...unit }).text, `عرض ${on} اتبعت على تليجرام`);
 });
 
 test("holds: placed until when, confirmed, and every way one ends", () => {

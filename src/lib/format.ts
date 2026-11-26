@@ -68,6 +68,10 @@ export const UNITS_NOUN: CountNoun = { one: "وحدة", two: "وحدتين", few
 export const HOLDS_NOUN: CountNoun = { one: "حجز", two: "حجزين", few: "حجوزات" };
 export const OFFERS_NOUN: CountNoun = { one: "عرض", two: "عرضين", few: "عروض" };
 export const DAYS_NOUN: CountNoun = { one: "يوم", two: "يومين", few: "أيام" };
+export const CLIENTS_NOUN: CountNoun = { one: "عميل", two: "عميلين", few: "عملاء" };
+/** A sale on the team page: a hold confirmed (CONVERTED). */
+export const SALES_NOUN: CountNoun = { one: "بيعة", two: "بيعتين", few: "بيعات" };
+export const FOLLOW_UPS_NOUN: CountNoun = { one: "متابعة", two: "متابعتين", few: "متابعات" };
 
 /**
  * A number with its noun, by the Arabic rule: 1 alone ("ساعة"), 2 as the dual ("ساعتين"), 3 to 10

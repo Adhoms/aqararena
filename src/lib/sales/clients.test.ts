@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { FormReader } from "@/lib/admin/form";
+import {
+  canDeleteClient,
+  canEditClient,
+  canExportClients,
+  canSeeClient,
+  canTransferClient,
+  followUpState,
+  phoneKey,
+  readClientFields,
+  readClientForm,
+  readClientStatus,
+  readNote,
+  registeredWith,
+  type ClientActor,
+} from "./clients";
+
+const form = (values: Record<string, string>) => {
+  const data = new FormData();
+  for (const [k, v] of Object.entries(values)) data.set(k, v);
+  return new FormReader(data);
+};
+const agent: ClientActor = { id: "a1", role: "AGENT", developerId: "devX" };
+const colleague: ClientActor = { id: "a2", role: "AGENT", developerId: "devX" };
+const lead: ClientActor = { id: "l1", role: "LEAD", developerId: "devX" };
+const leadY: ClientActor = { id: "lY", role: "LEAD", developerId: "devY" };
+const mine = { ownerId: "a1", developerId: "devX" };
+
+test("one phone, one key: 01…, 1…, +20 1…, 0020… and +20 01… are the same Egyptian number", () => {
+  for (const typed of ["01012345678", "1012345678", "+20 101 234 5678", "+201012345678", "00201012345678", "+20 01012345678", "٠١٠١٢٣٤٥٦٧٨", "(010) 1234-5678"]) {
+    assert.equal(phoneKey(typed), "201012345678", typed);
+  }
+  assert.equal(phoneKey("0223456789"), "20223456789", "a Cairo landline");
+  assert.equal(phoneKey("+971 50 123 4567"), "971501234567", "another country keeps its code");
+  for (const bad of [null, undefined, "", "123", "phone", "+1234567890123456"]) assert.equal(phoneKey(bad), null, String(bad));
+});
+
+test("a client's details: name required, phone dialable, email valid", () => {
+  const ok = form({ name: " أحمد علي ", phone: "٠١٠١٢٣٤٥٦٧٨", email: "a@b.co", notes: "عايز ٣ غرف" });
+  assert.deepEqual(readClientForm(ok), { name: "أحمد علي", phone: "01012345678", phoneKey: "201012345678", email: "a@b.co", notes: "عايز ٣ غرف" });
+  assert.equal(ok.ok, true);
+  const bare = form({ name: "منى" });
+  assert.deepEqual(readClientForm(bare), { name: "منى", phone: null, phoneKey: null, email: null, notes: null });
+  const bad = form({ name: "", phone: "12", email: "x@" });
+  readClientForm(bad);
+  assert.deepEqual(Object.keys(bad.errors).sort(), ["email", "name", "phone"]);
+});
+
+test("the new-offer form names the same fields its own way", () => {
+  const f = form({ clientName: "أحمد", clientPhone: "+20 101 234 5678" });
+  assert.deepEqual(readClientFields(f, { name: "clientName", phone: "clientPhone", email: "clientEmail" }), {
+    name: "أحمد",
+    phone: "+20 101 234 5678",
+    phoneKey: "201012345678",
+    email: null,
+  });
+});
+
+test("stage and next follow-up: the time is typed on Cairo's clock, empty clears it", () => {
+  const now = new Date("2026-11-25T10:00:00Z");
+  assert.deepEqual(readClientStatus(form({ stage: "CONTACTED", nextFollowUpAt: "2026-11-26T11:00" }), now), {
+    stage: "CONTACTED",
+    nextFollowUpAt: new Date("2026-11-26T09:00:00Z"),
+  });
+  assert.deepEqual(readClientStatus(form({ stage: "WON", nextFollowUpAt: "" }), now), { stage: "WON", nextFollowUpAt: null });
+  const bad = form({ stage: "MAYBE", nextFollowUpAt: "2026-11-26" });
+  readClientStatus(bad, now);
+  assert.deepEqual(Object.keys(bad.errors).sort(), ["nextFollowUpAt", "stage"]);
+  const far = form({ stage: "NEW", nextFollowUpAt: "2028-01-01T10:00" });
+  readClientStatus(far, now);
+  assert.match(far.errors.nextFollowUpAt ?? "", /سنة/);
+});
+
+test("a note: required, at most 2000 characters", () => {
+  assert.equal(readNote(form({ text: " كلّمته، هيرد بكرة " })), "كلّمته، هيرد بكرة");
+  const empty = form({ text: "  " });
+  assert.equal(readNote(empty), null);
+  assert.ok(empty.errors.text);
+  const long = form({ text: "x".repeat(2001) });
+  readNote(long);
+  assert.ok(long.errors.text);
+});
+
+test("an agent sees and edits only their own clients; a lead the team's; nobody another developer's", () => {
+  assert.equal(canSeeClient(agent, mine), true);
+  assert.equal(canSeeClient(colleague, mine), false, "a colleague's client");
+  assert.equal(canSeeClient(lead, mine), true);
+  assert.equal(canSeeClient(leadY, mine), false, "another developer's lead");
+  assert.equal(canEditClient(colleague, mine), false);
+  assert.equal(canEditClient(leadY, mine), false);
+});
+
+test("only a team lead of the same developer transfers, deletes or exports", () => {
+  assert.equal(canTransferClient(agent, mine), false);
+  assert.equal(canTransferClient(lead, mine), true);
+  assert.equal(canTransferClient(leadY, mine), false);
+  assert.equal(canDeleteClient(agent, mine), false, "agents use the stage LOST");
+  assert.equal(canDeleteClient(lead, mine), true);
+  assert.equal(canDeleteClient(leadY, mine), false);
+  assert.equal(canExportClients(agent), false);
+  assert.equal(canExportClients(lead), true);
+});
+
+test("a follow-up is overdue, today (until Cairo's midnight) or later", () => {
+  const now = new Date("2026-11-25T10:00:00Z"); // 12:00 in Cairo
+  assert.equal(followUpState(null, now), null);
+  assert.equal(followUpState(new Date("2026-11-25T09:59:00Z"), now), "OVERDUE");
+  assert.equal(followUpState(new Date("2026-11-25T21:59:00Z"), now), "TODAY", "23:59 in Cairo");
+  assert.equal(followUpState(new Date("2026-11-25T22:00:00Z"), now), "LATER", "midnight in Cairo");
+});
+
+test("a phone already in the team says whose client it is", () => {
+  assert.equal(registeredWith("سارة", false), "العميل ده مسجّل عند سارة");
+  assert.match(registeredWith("أحمد", true), /عندك/);
+});

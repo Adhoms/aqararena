@@ -40,7 +40,8 @@ export const registeredWith = (owner: string, mine: boolean) => (mine ? "الع�
 /**
  * The phone as one key, so one person is one client within a developer: digits only, with Egypt's code.
  * 01…, 1… (mobile without its 0), +20 1…, 0020 1… and +20 01… all give 201…; a local landline 02…
- * gives 202…; another country's number keeps its own code. Null when it is too short or too long.
+ * gives 202…; another country's number keeps its own code (typed with its + code). Null when it is too
+ * short or too long: an Egyptian mobile (201…) must have exactly 12 digits, anything else 8 to 15.
  */
 export function phoneKey(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -49,6 +50,7 @@ export function phoneKey(raw: string | null | undefined): string | null {
   if (d.startsWith("200")) d = `20${d.slice(3)}`;
   else if (d.startsWith("0")) d = `20${d.slice(1)}`;
   else if (/^1[0125]\d{8}$/.test(d)) d = `20${d}`;
+  if (d.startsWith("201")) return d.length === 12 ? d : null;
   return d.length >= 8 && d.length <= 15 ? d : null;
 }
 

@@ -2097,7 +2097,7 @@ with `import { salesClientWhere } from "@/lib/sales/scope";`.
                 name="clientPhone"
                 id={`${ids}-clientPhone`}
                 label="موبايل العميل"
-                hint="لو الرقم لعميل من عملائك، العرض هيتسجّل عليه. ولو لعميل زميل، مش هينفع. والواتساب هيفتح على الرقم على طول."
+                hint="لو الرقم لعميل من عملائك، العرض هيتسجّل عليه. ولو لعميل زميل، مش هينفع. الرقم اللي برّه مصر اكتبه بكود البلد بعد +. والواتساب هيفتح على الرقم على طول."
                 hintId={`${ids}-phone`}
               >
                 <input id={`${ids}-clientPhone`} name="clientPhone" type="tel" dir="ltr" maxLength={40} autoComplete="off" aria-describedby={`${ids}-phone`} className={input} />
@@ -2490,7 +2490,7 @@ export function ClientDetailsFields({ prefix, client }: { prefix: string; client
         <input id={id("name")} name="name" maxLength={100} autoComplete="off" defaultValue={client?.name ?? ""} aria-describedby={describedBy(id("name"), false)} className={SALES_INPUT} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field name="phone" id={id("phone")} label="الموبايل" hint="عميل واحد لكل رقم في الشركة؛ لو الرقم مسجّل لزميل هتعرف عند مين.">
+        <Field name="phone" id={id("phone")} label="الموبايل" hint="عميل واحد لكل رقم في الشركة؛ لو الرقم مسجّل لزميل هتعرف عند مين. الرقم اللي برّه مصر اكتبه بكود البلد بعد +.">
           <input id={id("phone")} name="phone" type="tel" dir="ltr" maxLength={40} autoComplete="off" defaultValue={client?.phone ?? ""} aria-describedby={describedBy(id("phone"))} className={SALES_INPUT} />
         </Field>
         <Field name="email" id={id("email")} label="الإيميل">

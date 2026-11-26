@@ -37,6 +37,16 @@ test("one phone, one key: 01…, 1…, +20 1…, 0020… and +20 01… are the s
   for (const bad of [null, undefined, "", "123", "phone", "+1234567890123456"]) assert.equal(phoneKey(bad), null, String(bad));
 });
 
+test("an Egyptian mobile has exactly 12 digits with its code: one digit short or long is refused", () => {
+  for (const bad of ["0101234567", "010123456789", "+20 101 234 567", "00201012345678 9"]) assert.equal(phoneKey(bad), null, bad);
+  const short = form({ name: "أحمد", phone: "0101234567" });
+  assert.equal(readClientForm(short).phoneKey, null);
+  assert.equal(short.errors.phone, "اكتب رقم موبايل كامل");
+  const long = form({ clientName: "أحمد", clientPhone: "+20 1012345678 9" });
+  readClientFields(long, { name: "clientName", phone: "clientPhone", email: "clientEmail" });
+  assert.equal(long.errors.clientPhone, "اكتب رقم موبايل كامل");
+});
+
 test("a client's details: name required, phone dialable, email valid", () => {
   const ok = form({ name: " أحمد علي ", phone: "٠١٠١٢٣٤٥٦٧٨", email: "a@b.co", notes: "عايز ٣ غرف" });
   assert.deepEqual(readClientForm(ok), { name: "أحمد علي", phone: "01012345678", phoneKey: "201012345678", email: "a@b.co", notes: "عايز ٣ غرف" });

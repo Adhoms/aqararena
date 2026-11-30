@@ -19,7 +19,7 @@ export default async function NewOfferPage({ params }: PageProps<"/sales/units/[
   const actor = { id: me.id, role: me.role, developerId: me.developer.id };
   const unit = /^[a-z0-9]{10,40}$/i.test(id) ? await loadSalesUnit(actor, id) : null;
   if (!unit) notFound();
-  const [plansByProject, developer, clients] = await Promise.all([
+  const [plansByProject, developer, { clients }] = await Promise.all([
     salesPlans(me.developer.id, [unit.project.id]),
     db.developer.findUniqueOrThrow({ where: { id: me.developer.id }, select: { offerValidityDays: true, agentDiscountPct: true, leadDiscountPct: true } }),
     myClientOptions(actor),

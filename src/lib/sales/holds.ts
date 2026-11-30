@@ -61,3 +61,9 @@ export function readHoldHours(f: FormReader, name: string, { required = false } 
   if (typed && f.errors[name]) f.errors[name] = `اكتب عدد ساعات صحيح من ${HOLD_HOURS_MIN} لـ ${HOLD_HOURS_MAX}`;
   return hours;
 }
+
+/** A hold's note beside its client's name: null when there is none, or when it only repeats the name (a hold made without a note takes the client's). */
+export function noteBesideClient(clientName: string, note: string | null): string | null {
+  const typed = note?.trim();
+  return typed && typed !== clientName.trim() ? typed : null;
+}

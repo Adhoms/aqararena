@@ -5,6 +5,7 @@ import type { Currency, SubType } from "@/lib/property";
 import { stepsOf } from "@/lib/catalog/plan-steps";
 import type { ZoneBox } from "@/components/sales/marked-plan";
 import { budgetFigure, fitsBudget, plansForType, type SalesPlan } from "./budget";
+import { canSeeClient } from "./clients";
 import { releaseExpiredOnLoad, salesHoldWhere } from "./hold-service";
 import { effectiveHoldHours, salesState, SALES_STATE_RANK, type HoldActor, type SalesState } from "./holds";
 import { unitLabel } from "./labels";
@@ -222,8 +223,11 @@ export async function searchUnits(
   return { rows, capped: units.length > SCAN_LIMIT };
 }
 
-/** A live hold as the viewer sees it. `clientNote` is null unless the viewer holds it or is a team lead. */
-export type UnitHoldView = { id: string; salesAccountId: string; holder: string; expiresAt: Date; clientNote: string | null };
+/**
+ * A live hold as the viewer sees it. `clientNote` is null unless the viewer holds it or is a team lead;
+ * `client` also unless they may open the client's file.
+ */
+export type UnitHoldView = { id: string; salesAccountId: string; holder: string; expiresAt: Date; clientNote: string | null; client: { id: string; name: string } | null };
 
 export type SalesUnitDetail = {
   id: string;
@@ -309,7 +313,7 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
           },
         },
       },
-      holds: { where: salesHoldWhere(developerId, now), take: 1, select: { id: true, salesAccountId: true, expiresAt: true, clientNote: true, salesAccount: { select: { nameAr: true } } } },
+      holds: { where: salesHoldWhere(developerId, now), take: 1, select: { id: true, salesAccountId: true, expiresAt: true, clientNote: true, client: { select: { id: true, name: true, ownerId: true, developerId: true } }, salesAccount: { select: { nameAr: true } } } },
     },
   });
   if (!unit) return null;
@@ -318,6 +322,7 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
   const hold = unit.holds[0];
   const z = unit.zone;
   const seesNote = hold !== undefined && (hold.salesAccountId === viewer.id || viewer.role === "LEAD");
+  const client = seesNote && hold.client && canSeeClient(viewer, hold.client) ? { id: hold.client.id, name: hold.client.name } : null;
   const typePlans = t.media.map((m) => ({ url: m.url, caption: m.captionAr }));
   const projectPlans = p.media.filter((m) => m.kind !== "MASTER_PLAN").map((m) => ({ url: m.url, caption: m.captionAr }));
   return {
@@ -347,6 +352,6 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
     floorPlansOfType: typePlans.length > 0,
     masterPlan: p.masterPlanUrl ?? p.media.find((m) => m.kind === "MASTER_PLAN")?.url ?? null,
     zone: z ? { x: Number(z.xPct), y: Number(z.yPct), w: Number(z.widthPct), h: Number(z.heightPct), label: z.nameAr } : null,
-    hold: hold ? { id: hold.id, salesAccountId: hold.salesAccountId, holder: hold.salesAccount.nameAr, expiresAt: hold.expiresAt, clientNote: seesNote ? hold.clientNote : null } : null,
+    hold: hold ? { id: hold.id, salesAccountId: hold.salesAccountId, holder: hold.salesAccount.nameAr, expiresAt: hold.expiresAt, clientNote: seesNote ? hold.clientNote : null, client } : null,
   };
 }

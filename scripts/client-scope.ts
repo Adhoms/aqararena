@@ -101,19 +101,19 @@ async function main() {
     assert.deepEqual(await deleteClient(agent2, c1), GONE);
     assert.deepEqual(await deleteClient(agent1, c1), GONE, "not even its owner, an agent");
     assert.deepEqual(await transferClient(agent1, c1, agent2.id), GONE);
-    assert.equal((await exportClients(agent1)).length, 0);
+    assert.equal((await exportClients(agent1)).rows.length, 0);
 
     // Its owner and the team's lead see it; another developer's lead doesn't.
     assert.ok(await loadClient(agent1, c1));
     assert.ok(await loadClient(lead, c1));
     assert.ok((await dueFollowUps(lead)).some((c) => c.id === c1));
-    const exported = await exportClients(lead);
+    const exported = (await exportClients(lead)).rows;
     assert.ok(exported.some((c) => c.name === NAME));
     assert.equal(exported.some((c) => c.name === "عميل المطور التاني"), false, "an export never has another developer's client");
     assert.equal(await loadClient(leadY, c1), null);
     assert.equal(await loadClient(lead, inY), null);
     assert.equal((await listClients(leadY)).rows.some((c) => c.id === c1), false);
-    assert.deepEqual((await exportClients(leadY)).map((c) => c.name), ["عميل المطور التاني"]);
+    assert.deepEqual((await exportClients(leadY)).rows.map((c) => c.name), ["عميل المطور التاني"]);
     assert.deepEqual(await setStage(leadY, c1, "LOST", due), GONE);
     assert.deepEqual(await addClientNote(leadY, c1, "x"), GONE);
     assert.deepEqual(await transferClient(leadY, c1, leadY.id), GONE);

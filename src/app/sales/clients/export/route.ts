@@ -6,8 +6,8 @@ import { currentSalesAccount } from "@/lib/sales/session";
 import { withinRate } from "@/lib/throttle";
 
 // A team lead's CSV of the team's clients (spec section 9; decision 8). Under /sales so the session
-// cookie comes with it. Never cached; logged with the company and the count only, never a client's
-// details; at most EXPORTS_PER_HOUR an hour per lead. Agents get 404.
+// cookie comes with it. Never cached; logged with the company, the lead and the count only, never a
+// client's details; at most EXPORTS_PER_HOUR an hour per lead. Agents get 404.
 
 const EXPORTS_PER_HOUR = 10;
 const NO_STORE = { "Cache-Control": "private, no-store" };
@@ -23,9 +23,9 @@ export async function GET() {
       headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8", "Retry-After": "3600" },
     });
   }
-  const rows = await exportClients(actor);
-  console.info("[clients-export]", { developer: me.developer.id, count: rows.length });
-  return new Response(clientsCsv(rows), {
+  const { rows, truncated } = await exportClients(actor);
+  console.info("[clients-export]", { developer: me.developer.id, by: me.id, count: rows.length, truncated });
+  return new Response(clientsCsv(rows, truncated), {
     headers: {
       ...NO_STORE,
       "Content-Type": "text/csv; charset=utf-8",

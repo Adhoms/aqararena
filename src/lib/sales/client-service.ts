@@ -51,6 +51,8 @@ export const CLIENT_LIST_LIMIT = 200;
 export const ACTIVITY_LIMIT = 200;
 /** At most this many rows in one export. */
 export const EXPORT_LIMIT = 10_000;
+/** How many of a salesperson's clients a picker lists; a form whose picker hits it says so. */
+export const CLIENT_OPTIONS_LIMIT = 300;
 
 export const clientRowSelect = {
   id: true,
@@ -306,14 +308,15 @@ export async function transferClient(lead: ClientActor, id: string, toId: string
 // Deleting a client (the privacy erasure) is in client-erasure.ts (Task 8): it needs the offer cancel
 // path, and offer-service.ts imports this file.
 
-/** My own clients for a picker (a new offer, a hold, a comparison), the latest touched first. */
-export function myClientOptions(me: ClientActor): Promise<ClientOption[]> {
-  return db.client.findMany({
+/** My own clients for a picker (a new offer, a hold, a comparison), the latest touched first; `more` when the list is cut. */
+export async function myClientOptions(me: ClientActor): Promise<{ clients: ClientOption[]; more: boolean }> {
+  const rows = await db.client.findMany({
     where: { ...salesClientWhere(me), ownerId: me.id },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: 300,
+    take: CLIENT_OPTIONS_LIMIT + 1,
     select: { id: true, name: true, phone: true },
   });
+  return { clients: rows.slice(0, CLIENT_OPTIONS_LIMIT), more: rows.length > CLIENT_OPTIONS_LIMIT };
 }
 
 /** Who a team lead may hand a client to. */
@@ -322,15 +325,16 @@ export async function transferTargets(lead: ClientActor) {
   return db.salesAccount.findMany({ where: transferTargetWhere(lead), orderBy: { nameAr: "asc" }, select: { id: true, nameAr: true, role: true } });
 }
 
-/** The team's clients for a team lead's CSV (spec section 9). Nothing for anyone else. */
+/** The team's clients for a team lead's CSV (spec section 9), at most EXPORT_LIMIT: `truncated` when there are more. Nothing for anyone else. */
 export async function exportClients(lead: ClientActor) {
-  if (!canExportClients(lead)) return [];
-  return db.client.findMany({
+  if (!canExportClients(lead)) return { rows: [], truncated: false };
+  const rows = await db.client.findMany({
     where: salesClientWhere(lead),
     orderBy: [{ owner: { nameAr: "asc" } }, { name: "asc" }],
-    take: EXPORT_LIMIT,
+    take: EXPORT_LIMIT + 1,
     select: { name: true, phone: true, email: true, stage: true, nextFollowUpAt: true, createdAt: true, owner: { select: { nameAr: true } } },
   });
+  return { rows: rows.slice(0, EXPORT_LIMIT), truncated: rows.length > EXPORT_LIMIT };
 }
 
 export type PickedClient = { id: string; name: string; phone: string | null; email: string | null };

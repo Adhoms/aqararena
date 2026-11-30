@@ -44,7 +44,7 @@ export default async function SalesComparePage({ searchParams }: PageProps<"/sal
   const me = await requireSales();
   const actor = { id: me.id, role: me.role, developerId: me.developer.id };
   const asked = readUnitIds((await searchParams).u);
-  const [rows, clients, recent] = await Promise.all([comparisonRows(actor, asked), myClientOptions(actor), myComparisons(actor)]);
+  const [rows, { clients }, recent] = await Promise.all([comparisonRows(actor, asked), myClientOptions(actor), myComparisons(actor)]);
   const units = rows.map((r) => r.unit);
   const rowOf = new Map(rows.map((r) => [r.unit.id, r]));
   const taken = takenMessage(rows);

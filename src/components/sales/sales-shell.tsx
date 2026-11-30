@@ -20,7 +20,7 @@ export async function SalesShell({ me, title, children, actions, comparing }: { 
     <div className="min-h-screen">
       <header className="sm:sticky sm:top-0 z-20 border-b border-line bg-ground/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
-          <Link href="/sales" className="no-underline">
+          <Link href="/sales" className="inline-flex min-h-11 items-center no-underline sm:min-h-0">
             {brand}
           </Link>
           <span className="admin-badge">{me.developer.nameAr}</span>
@@ -32,7 +32,7 @@ export async function SalesShell({ me, title, children, actions, comparing }: { 
               {me.nameAr} · {ROLE_LABELS[me.role]}
             </span>
             <form action="/sales/logout" method="post">
-              <button type="submit" className="admin-btn-ghost">
+              <button type="submit" className="admin-btn-ghost min-h-11 sm:min-h-0">
                 خروج
               </button>
             </form>

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { Panel } from "@/components/admin/fields";
 import { CancelHoldButton, ConvertHoldButton } from "@/components/sales/hold-buttons";
+import { HoldFor } from "@/components/sales/hold-for";
 import { HoldStatus } from "@/components/sales/hold-status";
 import { SalesShell } from "@/components/sales/sales-shell";
 import { formatCountAr as num, formatDateAr, formatDateTimeAr } from "@/lib/format";
@@ -52,15 +53,8 @@ function HoldItem({
         </span>
         <span className={`text-sm ${tone === "good" ? "admin-ok" : "text-body"}`}>{detail}</span>
         {(h.client || h.clientNote) && (
-          <span className="text-sm break-words text-muted">
-            الحجز لـ:{" "}
-            {h.client && (h.client.ownerId === viewer.id || viewer.role === "LEAD") ? (
-              <Link href={`/sales/clients/${h.client.id}`}>
-                <bdi>{h.client.name}</bdi>
-              </Link>
-            ) : (
-              <bdi>{h.clientNote}</bdi>
-            )}
+          <span className="text-sm text-muted">
+            <HoldFor client={h.client && (h.client.ownerId === viewer.id || viewer.role === "LEAD") ? h.client : null} note={h.clientNote} />
           </span>
         )}
       </div>

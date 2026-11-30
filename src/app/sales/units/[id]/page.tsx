@@ -40,7 +40,7 @@ export default async function SalesUnitPage({ params }: PageProps<"/sales/units/
   const actor = { id: me.id, role: me.role, developerId: me.developer.id };
   const unit = /^[a-z0-9]{10,40}$/i.test(id) ? await loadSalesUnit(actor, id) : null;
   if (!unit) notFound();
-  const [plansByProject, clients] = await Promise.all([salesPlans(me.developer.id, [unit.project.id]), myClientOptions(actor)]);
+  const [plansByProject, { clients, more: moreClients }] = await Promise.all([salesPlans(me.developer.id, [unit.project.id]), myClientOptions(actor)]);
   const plans = plansForType(plansByProject.get(unit.project.id) ?? [], unit.typologyId);
   const t = unit.type;
   const facts: [string, ReactNode][] = [
@@ -87,15 +87,15 @@ export default async function SalesUnitPage({ params }: PageProps<"/sales/units/
       <div className="flex flex-col gap-6 lg:flex-row">
         <div className="lg:order-last lg:w-80 lg:shrink-0">
           <div className="lg:sticky lg:top-20">
-            <HoldPanel me={me} unitId={unit.id} state={unit.state} hold={unit.hold} hours={unit.project.holdHours} clients={clients} />
+            <HoldPanel me={me} unitId={unit.id} state={unit.state} hold={unit.hold} hours={unit.project.holdHours} clients={clients} moreClients={moreClients} />
           </div>
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <section aria-labelledby="details-title" className="admin-panel flex flex-col gap-5">
+          <section aria-labelledby={`details-title-${unit.id}`} className="admin-panel flex flex-col gap-5">
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
               <div className="flex flex-col gap-0.5">
-                <h2 id="details-title" className="font-display text-xl">
+                <h2 id={`details-title-${unit.id}`} className="font-display text-xl">
                   تفاصيل الوحدة
                 </h2>
                 <p className="m-0 text-sm text-muted">

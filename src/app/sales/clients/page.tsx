@@ -53,17 +53,24 @@ export default async function SalesClientsPage({ searchParams }: PageProps<"/sal
       me={me}
       title={lead ? "العملاء" : "عملائي"}
       actions={
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-col gap-1.5 sm:items-end">
+          <div className="flex flex-wrap gap-2">
+            {canExportClients(actor) && (
+              // A plain link: the browser downloads the file (a Link would fetch it as a page).
+              // eslint-disable-next-line @next/next/no-html-link-for-pages -- a route handler, not a page
+              <a href="/sales/clients/export" aria-describedby="export-note" className="press admin-btn-ghost min-h-11 sm:min-h-9">
+                تصدير CSV
+              </a>
+            )}
+            <Link href="/sales/clients/new" className="press admin-btn min-h-11 sm:min-h-9">
+              عميل جديد
+            </Link>
+          </div>
           {canExportClients(actor) && (
-            // A plain link: the browser downloads the file (a Link would fetch it as a page).
-            // eslint-disable-next-line @next/next/no-html-link-for-pages -- a route handler, not a page
-            <a href="/sales/clients/export" className="press admin-btn-ghost min-h-11 sm:min-h-9">
-              تصدير CSV
-            </a>
+            <p id="export-note" className="m-0 text-xs text-muted">
+              لو الأعمدة طلعت لازقة في Excel: افتحه من <bdi dir="ltr">Data &gt; From Text/CSV</bdi>
+            </p>
           )}
-          <Link href="/sales/clients/new" className="press admin-btn min-h-11 sm:min-h-9">
-            عميل جديد
-          </Link>
         </div>
       }
     >

@@ -9,6 +9,7 @@ import { CompareToggle } from "@/components/sales/compare-tray";
 import { HoldPanel } from "@/components/sales/hold-panel";
 import { MarkedPlan } from "@/components/sales/marked-plan";
 import { Money } from "@/components/sales/money";
+import { PriceHistory } from "@/components/sales/price-history";
 import { SalesShell } from "@/components/sales/sales-shell";
 import { StateBadge } from "@/components/sales/state-badge";
 import { formatNumber } from "@/lib/format";
@@ -16,6 +17,7 @@ import { planLabel, plansForType } from "@/lib/sales/budget";
 import { myClientOptions } from "@/lib/sales/client-service";
 import { loadSalesUnit, salesPlans } from "@/lib/sales/inventory";
 import { finishingLabel, floorLabel, orientationLabel, subTypeSingular, viewLabel } from "@/lib/sales/labels";
+import { loadPriceTrend } from "@/lib/sales/price-trend-service";
 import { requireSales } from "@/lib/sales/session";
 
 export const metadata: Metadata = { title: "وحدة" };
@@ -40,7 +42,11 @@ export default async function SalesUnitPage({ params }: PageProps<"/sales/units/
   const actor = { id: me.id, role: me.role, developerId: me.developer.id };
   const unit = /^[a-z0-9]{10,40}$/i.test(id) ? await loadSalesUnit(actor, id) : null;
   if (!unit) notFound();
-  const [plansByProject, { clients, more: moreClients }] = await Promise.all([salesPlans(me.developer.id, [unit.project.id]), myClientOptions(actor)]);
+  const [plansByProject, { clients, more: moreClients }, trend] = await Promise.all([
+    salesPlans(me.developer.id, [unit.project.id]),
+    myClientOptions(actor),
+    loadPriceTrend(me.developer.id, unit.typologyId),
+  ]);
   const plans = plansForType(plansByProject.get(unit.project.id) ?? [], unit.typologyId);
   const t = unit.type;
   const facts: [string, ReactNode][] = [
@@ -161,6 +167,8 @@ export default async function SalesUnitPage({ params }: PageProps<"/sales/units/
           ) : (
             <p className="admin-panel m-0 text-sm text-muted">مفيش خطط سداد سارية للوحدة دي دلوقتي.</p>
           )}
+
+          <PriceHistory trend={trend} currency={unit.project.currency} />
 
           {unit.floorPlans.length > 0 && (
             <Panel title={unit.floorPlansOfType ? "مسقط النموذج" : "مساقط المشروع"}>

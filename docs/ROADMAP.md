@@ -63,7 +63,7 @@ The goal of each phase is something real users can open.
 
 - [ ] Map search (add the PostGIS extension and a location column in its own migration)
 - [ ] Polygon master-plan zones and deep zoom
-- [x] Price history per project (average price per m² at each change). Still recorded; the chart is off the public site and comes back in Sales
+- [x] Price history per project (average price per m² at each change). Off the public site; on the Sales unit page, the unit type’s own changes or the project’s average
 - [ ] Mobile apps (Expo), same API
 
 ## Out of scope (by decision)

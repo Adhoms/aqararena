@@ -3,6 +3,7 @@ import { cache } from "react";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { logActivity } from "./activity-log";
+import { nameOf, notify } from "./notify";
 import { cairoDayEnd } from "./cairo-time";
 import { CLIENT_BUSY, CLIENT_GONE, lockClient } from "./client-lock";
 import {
@@ -301,6 +302,9 @@ export async function transferClient(lead: ClientActor, id: string, toId: string
     if (target.id === current.ownerId) return { ok: false, message: `العميل عند ${target.nameAr} بالفعل` };
     await tx.client.update({ where: { id: current.id }, data: { ownerId: target.id } });
     await logActivity(tx, lead.developerId, [{ clientId: current.id, salesAccountId: lead.id, event: { type: "TRANSFER", from: current.owner.nameAr, to: target.nameAr } }]);
+    // An earlier handover's notice would open a file its reader may no longer see.
+    await tx.salesNotice.deleteMany({ where: { kind: "CLIENT_RECEIVED", refId: current.id } });
+    if (target.id !== lead.id) await notify(tx, [{ to: target.id, refId: current.id, event: { kind: "CLIENT_RECEIVED", by: await nameOf(tx, lead.id) } }]);
     return { ok: true, message: `العميل اتنقل لـ ${target.nameAr} ✓` };
   });
 }

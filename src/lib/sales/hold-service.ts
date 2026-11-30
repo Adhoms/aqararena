@@ -8,6 +8,8 @@ import { CLIENT_GONE, lockClient } from "./client-lock";
 import { isActiveHoldClash, isBusy } from "./hold-errors";
 import { canCancelHold, canConvertHold, effectiveHoldHours, holdExpiry, type AvailabilityValue, type HoldActor, type HoldFacts, type HoldReleaseReasonValue } from "./holds";
 import { unitLabel } from "./labels";
+import { holdEndNotice } from "./notices";
+import { nameOf, notify } from "./notify";
 import { holdInSales, salesClientWhere, salesUnitWhere } from "./scope";
 
 // Temporary holds (spec section 6). Creating and converting a hold each run in one transaction that
@@ -80,8 +82,8 @@ async function subjectsOf(tx: Tx, unitIds: string[]): Promise<Map<string, Subjec
 }
 
 /**
- * Ends the ACTIVE holds matching `where` and writes a line on the file of each one's client, in the same
- * transaction (phase-4 decision 4). Every hold status change goes through here. updateManyAndReturn
+ * Ends the ACTIVE holds matching `where`, writes a line on the file of each one's client and tells the
+ * holder when they didn't end it themself, in the same transaction (phase-4 decision 4). Every hold status change goes through here. updateManyAndReturn
  * returns only the holds this statement changed, so a hold ended twice at the same moment gets one line.
  * The line's author is whoever ended it, or the holder when it ran out or the company ended it. Each
  * line is scoped to the holder's developer (logActivity's developerId): a hold's client is always one of
@@ -94,8 +96,21 @@ async function endHolds(tx: Tx, where: Prisma.UnitHoldWhereInput, end: HoldEnd):
     select: { id: true, unitId: true, clientId: true, salesAccountId: true },
   });
   const withClient = ended.filter((h) => h.clientId !== null);
+  // The holder hears of an end they didn't make (notices.ts holdEndNotice).
+  const told = end.status === "RELEASED" ? ended.filter((h) => holdEndNotice(h, end)) : [];
+  if (!withClient.length && !told.length) return ended.length;
+  const subjects = await subjectsOf(tx, [...new Set([...withClient, ...told].map((h) => h.unitId))]);
+  if (end.status === "RELEASED" && told.length) {
+    const by = end.releasedById ? await nameOf(tx, end.releasedById) : undefined;
+    await notify(
+      tx,
+      told.flatMap((h) => {
+        const subject = subjects.get(h.unitId);
+        return subject ? [{ to: h.salesAccountId, refId: h.id, event: { kind: "HOLD_ENDED" as const, reason: end.releaseReason, by, ...subject } }] : [];
+      }),
+    );
+  }
   if (withClient.length) {
-    const subjects = await subjectsOf(tx, [...new Set(withClient.map((h) => h.unitId))]);
     const holders = await tx.salesAccount.findMany({ where: { id: { in: [...new Set(withClient.map((h) => h.salesAccountId))] } }, select: { id: true, developerId: true } });
     const developerOf = new Map(holders.map((a) => [a.id, a.developerId]));
     const byDeveloper = new Map<string, ActivityEntry[]>();

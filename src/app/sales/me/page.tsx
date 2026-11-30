@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminForm } from "@/components/admin/admin-form";
-import { Panel, Row, TextField } from "@/components/admin/fields";
+import { Checkbox, Panel, Row, TextField } from "@/components/admin/fields";
 import { OfferList } from "@/components/sales/offer-list";
 import { SalesShell } from "@/components/sales/sales-shell";
 import { OFFERS_NOUN, countAr } from "@/lib/format";
@@ -9,6 +9,7 @@ import { ROLE_LABELS } from "@/lib/sales/fields";
 import { myOffers, offerCounts } from "@/lib/sales/offer-service";
 import { requireSales } from "@/lib/sales/session";
 import { updateSalesProfile } from "../actions";
+import { saveNoticeEmails } from "../notice-actions";
 
 export const metadata: Metadata = { title: "ملفي" };
 
@@ -49,6 +50,18 @@ export default async function SalesMePage() {
             <TextField name="whatsapp" label="واتساب" type="tel" defaultValue={me.whatsapp} dir="ltr" autoComplete="off" hint="فاضي = نفس الموبايل" inputClassName={INPUT} />
             <TextField name="email" label="البريد الإلكتروني" type="email" defaultValue={me.email} dir="ltr" autoComplete="email" inputClassName={INPUT} />
           </Row>
+        </AdminForm>
+      </Panel>
+      <Panel title="التنبيهات بالإيميل">
+        <AdminForm action={saveNoticeEmails} submitClassName="admin-btn min-h-11 sm:min-h-0">
+          <div className="[&>label]:min-h-11 sm:[&>label]:min-h-0">
+            <Checkbox
+              name="emailNotices"
+              label={me.role === "LEAD" ? "نبّهني بالإيميل لما عرض يستنى موافقتي أو عرضي يتقرّر" : "نبّهني بالإيميل لما قائد الفريق يوافق على عرضي أو يرفضه"}
+              defaultChecked={me.emailNotices}
+            />
+          </div>
+          {!me.email && <p className="text-sm text-muted">اكتب إيميلك في بياناتك فوق عشان التنبيهات توصلك.</p>}
         </AdminForm>
       </Panel>
       <Panel title="الحساب">

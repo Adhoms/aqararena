@@ -54,6 +54,8 @@ The goal of each phase is something real users can open.
   - [ ] **Legal review** of the client-data clauses (privacy section 8, terms section 5, Arabic and English; `src/content/pages.ts`), spec sections 9 and 12
   - [ ] Run `scripts/client-scope.ts` once against a real PostgreSQL on this machine (a Docker `postgres`, migrated and seeded; the script refuses any other host): the local PGlite database runs one transaction at a time, so the client-phone index and the client locks are never raced locally
 - [x] AqarArena Sales turned on and off per company by the admin (developer page; off by default, companies that already had a sales team keep it): off signs the team out and ends its live holds, deletes nothing, and links already sent keep opening
+- [x] AqarArena Sales notices («التنبيهات», with a count in the menu): leads of an offer waiting for approval, salespeople of the decision, of a hold that ended and not by them, of a hold about to end (last 6 hours), and of a client handed to them; the first two also by email (each salesperson can turn that off). No client details in any of them
+- [ ] Notices while Sales is closed: phone push, and emails for a hold about to end (needs a scheduled job)
 - [ ] Subscription tiers (Basic / Pro / Enterprise) and featured listings
 
 ## Phase 3: Later

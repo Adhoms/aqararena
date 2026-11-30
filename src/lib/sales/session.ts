@@ -46,6 +46,7 @@ export type SalesUser = {
   whatsapp: string | null;
   email: string | null;
   mustChangePassword: boolean;
+  emailNotices: boolean;
   developer: { id: string; nameAr: string; nameEn: string; slug: string };
 };
 
@@ -72,6 +73,7 @@ export async function currentSalesAccount(): Promise<SalesUser | null> {
       whatsapp: true,
       email: true,
       mustChangePassword: true,
+      emailNotices: true,
       developer: { select: { id: true, nameAr: true, nameEn: true, slug: true, salesEnabled: true } },
     },
   });

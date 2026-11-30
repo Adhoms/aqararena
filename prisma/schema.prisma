@@ -703,6 +703,9 @@ model SalesAccount {
   cancelledOffers    SalesOffer[]     @relation("OfferCanceller")
   clients            Client[]         @relation("ClientOwner")
   clientActivities   ClientActivity[] @relation("ActivityAuthor")
+  /// Whether the important notices are emailed too (an offer waiting for approval, its decision); theirs to turn off in «ملفي».
+  emailNotices       Boolean          @default(true)
+  notices            SalesNotice[]
   comparisons        Comparison[]     @relation("ComparisonOwner")
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
@@ -894,6 +897,37 @@ model ClientActivity {
   createdAt      DateTime           @default(now())
 
   @@index([clientId, createdAt])
+}
+
+enum SalesNoticeKind {
+  /// To the team leads: an offer waits for their approval.
+  OFFER_PENDING
+  /// To the offer's salesperson: a team lead decided it, or cancelled it later.
+  OFFER_APPROVED
+  OFFER_REJECTED
+  OFFER_CANCELLED
+  /// To the holder: their hold ended, and not by them.
+  HOLD_ENDED
+  /// To a client's new owner: a team lead handed the client over.
+  CLIENT_RECEIVED
+}
+
+/// A notice to one salesperson («التنبيهات» in Sales), written in the event's own transaction
+/// (src/lib/sales/notify.ts). Its text never names a client.
+model SalesNotice {
+  id             String          @id @default(cuid())
+  salesAccountId String
+  salesAccount   SalesAccount    @relation(fields: [salesAccountId], references: [id], onDelete: Cascade)
+  kind           SalesNoticeKind
+  /// The offer, hold or client it opens. No foreign key: the notice stays when they go.
+  refId          String?
+  text           String          @db.VarChar(500)
+  readAt         DateTime?
+  createdAt      DateTime        @default(now())
+
+  @@index([salesAccountId, readAt])
+  @@index([salesAccountId, createdAt])
+  @@index([refId])
 }
 
 /// A comparison of 2 to 4 units for a client (spec section 5.5), opened by the client at /c/[token].

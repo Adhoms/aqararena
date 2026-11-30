@@ -660,7 +660,7 @@
   },
   "forDevelopersPage": {
     "metaTitle": "For developers: the portal and AqarArena Sales",
-    "metaDescription": "Show your projects, prices and units on AqarArena for free, and give your sales team their own AqarArena Sales accounts on the same data.",
+    "metaDescription": "Show your projects, prices and unit types on AqarArena for free, and give your sales team AqarArena Sales: inventory, holds, price offers and clients on the same data.",
     "eyebrow": "For real-estate developers",
     "title": "Put your projects in front of serious buyers, with your own numbers",
     "sub": "AqarArena is a neutral guide to every project in Egypt. Add your projects, prices, payment plans and photos from your company's own portal, and buyers reach you directly, with no broker.",
@@ -707,7 +707,8 @@
       "Unit types with areas and prices",
       "Payment plans, down payments and cash discounts",
       "Exterior, interior and construction photos",
-      "Master plan, floor plans and brochure"
+      "Master plan, floor plans and brochure",
+      "Unit inventory and status, for your sales team only"
     ],
     "closingTitle": "Ready to start?",
     "closingText": "Accounts are free. All you need is your company's details; add your projects at your own pace.",
@@ -722,43 +723,48 @@
     "salesCard": {
       "title": "AqarArena Sales",
       "badge": "For sales teams",
-      "text": "A tool for your sales team: every salesperson has their own account, opens your projects and sees how many units are available in each project. Coming soon: inventory search, temporary holds and PDF offers.",
+      "text": "A tool for your sales team, made for the phone: search the inventory, hold a unit, send the client a price offer, and follow up. Team leads see everyone's work.",
       "cta": "Talk to us about AqarArena Sales",
       "login": "Sales sign-in"
     },
     "salesTitle": "Your team sells from the same data",
-    "salesSub": "The same projects and units as the site, in your sales team's hands. Unit status you change in the inventory reaches them at once.",
-    "soonBadge": "Coming soon",
+    "salesSub": "Your prices and payment plans as they are in the portal, plus the unit inventory visitors never see. Any unit status you change reaches the team at once.",
     "salesFeatures": [
       {
         "title": "An account per salesperson",
-        "text": "Each person has their own username and password; you add and disable them from the portal.",
-        "soon": false
-      },
-      {
-        "title": "Your projects and their available units",
-        "text": "Each salesperson opens your projects and sees how many units are available in each, from the same data as the portal.",
-        "soon": false
+        "text": "Each person, agent or team lead, has their own username and password; you add and disable them from the portal."
       },
       {
         "title": "Inventory search",
-        "text": "By budget, bedrooms, floor and view, with only available units shown.",
-        "soon": true
+        "text": "By project, budget, bedrooms, floor and view, available units first, with a payment calculator for every plan."
       },
       {
         "title": "Temporary holds",
-        "text": "A unit is held for one salesperson for a set time, and is released automatically if not confirmed.",
-        "soon": true
+        "text": "A unit is held for one salesperson for the time you set, and is released automatically if not confirmed."
       },
       {
-        "title": "PDF offers",
-        "text": "With the payment schedule installment by installment and the salesperson's name and numbers, sent by WhatsApp, Telegram or email.",
-        "soon": true
+        "title": "Price offers in your name",
+        "text": "With the payment schedule installment by installment and the salesperson's contacts. Clients open it from a link and print it or save it as PDF; it goes out by WhatsApp, Telegram or email."
+      },
+      {
+        "title": "Discount limits and approvals",
+        "text": "You set the highest discount for each role. Anything above an agent's limit waits for the team lead before it can be sent."
+      },
+      {
+        "title": "Custom payment schedules",
+        "text": "Any schedule of installments and maintenance, in pounds or dollars, worked out the same in the calculator and the offer."
+      },
+      {
+        "title": "Unit comparisons",
+        "text": "Two to four units side by side in a link for the client, which says so when a unit is no longer available."
       },
       {
         "title": "Clients and follow-ups",
-        "text": "Every client with their offers, holds and follow-up dates, and the team lead sees them all.",
-        "soon": true
+        "text": "Every client with their offers, holds and notes, and today's follow-ups in front of the salesperson."
+      },
+      {
+        "title": "Team page",
+        "text": "Team leads see each salesperson's offers, holds and sales over the last 30 days, and the offers waiting for approval."
       }
     ]
   },

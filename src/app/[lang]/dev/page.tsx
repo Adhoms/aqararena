@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AddressBook, Buildings, CheckCircle, FilePdf, ListChecks, MagnifyingGlass, Timer, UserPlus, UsersThree } from "@phosphor-icons/react/ssr";
+import { AddressBook, Buildings, CalendarDots, ChartBar, CheckCircle, Columns, FilePdf, MagnifyingGlass, Percent, Timer, UserPlus, UsersThree } from "@phosphor-icons/react/ssr";
 import { Container, Eyebrow, Pill, SectionHeading } from "@/components/ui";
 import { pageAlternates } from "@/lib/site";
 import { getDictionary, getLocale } from "../dictionaries";
@@ -37,7 +37,7 @@ function Ctas({ request, login, onDark = false }: { request: string; login: stri
   );
 }
 
-const featureIcons = [UserPlus, ListChecks, MagnifyingGlass, Timer, FilePdf, AddressBook];
+const featureIcons = [UserPlus, MagnifyingGlass, Timer, FilePdf, Percent, CalendarDots, Columns, AddressBook, ChartBar];
 
 export default async function DevPage() {
   const [locale, dict] = await Promise.all([getLocale(), getDictionary()]);
@@ -155,18 +155,10 @@ export default async function DevPage() {
           {t.salesFeatures.map((f, i) => {
             const Icon = featureIcons[i];
             return (
-              <li key={f.title} className="relative flex flex-col gap-2 rounded-3xl border border-line bg-surface p-6">
+              <li key={f.title} className="flex flex-col gap-2 rounded-3xl border border-line bg-surface p-6 sm:max-lg:last:odd:col-span-2">
                 <Icon size={22} weight="duotone" className="text-brass" aria-hidden="true" />
-                <h3 className="font-display text-xl font-medium text-ink">
-                  {f.title}
-                  {f.soon && <span className="sr-only"> ({t.soonBadge})</span>}
-                </h3>
+                <h3 className="font-display text-xl font-medium text-ink">{f.title}</h3>
                 <p className="text-sm leading-relaxed text-body">{f.text}</p>
-                {f.soon && (
-                  <span aria-hidden="true" className="absolute end-5 top-5">
-                    <Pill tone="brass">{t.soonBadge}</Pill>
-                  </span>
-                )}
               </li>
             );
           })}

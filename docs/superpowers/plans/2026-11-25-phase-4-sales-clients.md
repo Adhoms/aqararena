@@ -57,6 +57,8 @@ That database is PGlite behind a socket: it runs **one transaction at a time** a
 10. **Scope** goes through helpers in `src/lib/sales/scope.ts` everywhere, with tests proving an agent can't read or change a colleague's client and nobody crosses developers.
 11. **Migrations are additive only.**
 12. **UI:** Arabic, RTL, phone first; 44 px targets; labels with `htmlFor` and `aria-describedby`.
+13. **Closing a client clears its follow-up** (added after the review of Tasks 9–11): a save that moves the stage to `WON` or `LOST` without setting a new follow-up clears `nextFollowUpAt` (`clients.ts mergeStatus`). A follow-up set in that save, or later, counts as usual. The stage field's hint on the client's file says so.
+14. **A form saved late never overwrites newer data** (same review): the client's edit forms post what they were opened with (`<field>Was`); under the client's lock only the fields the user changed are written, and a field someone else changed meanwhile too is refused with «البيانات اتغيّرت وإنت فاتح الصفحة، راجعها واحفظ تاني» (`clients.ts mergeEdit`).
 
 **What the code allows (checked while writing this plan):**
 - **Every hold status change is in `src/lib/sales/hold-service.ts`** (create, convert, cancel, expiry, out of Sales, account disabled, portal/admin status change): one helper there, `endHolds`, can write the client line for every way a hold ends. It uses Prisma 7.10's `updateManyAndReturn` (checked in `src/generated/prisma/models/UnitHold.ts`), which returns only the rows *this* statement changed, so a hold ended twice at the same moment is logged once.

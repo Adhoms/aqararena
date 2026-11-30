@@ -16,14 +16,14 @@ export function ClientTimeline({ lines }: { lines: TimelineLine[] }) {
             <p className={`m-0 text-sm wrap-anywhere text-ink ${l.kind === "NOTE" ? "whitespace-pre-line" : ""}`}>
               {l.href ? (
                 <Link href={l.href} className="inline-flex min-h-11 items-center sm:min-h-0">
-                  {l.text}
+                  <bdi>{l.text}</bdi>
                 </Link>
               ) : (
-                l.text
+                <bdi>{l.text}</bdi>
               )}
             </p>
             <span className="text-xs text-muted">
-              {l.author} · <time dateTime={l.createdAt.toISOString()}>{formatDateTimeAr(l.createdAt)}</time>
+              <bdi>{l.author}</bdi> · <time dateTime={l.createdAt.toISOString()}>{formatDateTimeAr(l.createdAt)}</time>
             </span>
           </div>
         </li>

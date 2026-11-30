@@ -20,7 +20,7 @@ export function ClientList({ clients, now, showOwner = false }: { clients: Clien
                 <span className="text-sm break-words text-muted">
                   {c.phone && <bdi dir="ltr">{c.phone}</bdi>}
                   {c.phone && showOwner && " · "}
-                  {showOwner && c.owner.nameAr}
+                  {showOwner && <bdi>{c.owner.nameAr}</bdi>}
                 </span>
               )}
               {c.nextFollowUpAt && (

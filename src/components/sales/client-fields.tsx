@@ -27,13 +27,13 @@ export function ClientDetailsFields({ prefix, client }: { prefix: string; client
   );
 }
 
-/** The stage and the next follow-up (a Cairo time; empty for none). `narrow`: in a side column on a wide screen, one above the other there. */
-export function ClientStatusFields({ prefix, stage = "NEW", nextFollowUpAt = null, narrow = false }: { prefix: string; stage?: ClientStageValue; nextFollowUpAt?: Date | null; narrow?: boolean }) {
+/** The stage and the next follow-up (a Cairo time; empty for none). `editing`: on the client's file, in its side column on a wide screen (one above the other there). */
+export function ClientStatusFields({ prefix, stage = "NEW", nextFollowUpAt = null, editing = false }: { prefix: string; stage?: ClientStageValue; nextFollowUpAt?: Date | null; editing?: boolean }) {
   const id = (n: string) => `${prefix}-${n}`;
   return (
-    <div className={`grid gap-4 sm:grid-cols-2 ${narrow ? "lg:grid-cols-1" : ""}`}>
-      <Field name="stage" id={id("stage")} label="المرحلة">
-        <select id={id("stage")} name="stage" defaultValue={stage} aria-describedby={describedBy(id("stage"), false)} className={SALES_INPUT}>
+    <div className={`grid gap-4 sm:grid-cols-2 ${editing ? "lg:grid-cols-1" : ""}`}>
+      <Field name="stage" id={id("stage")} label="المرحلة" hint={editing ? "لما تختار «اشترى» أو «مكمّلش» من غير متابعة جديدة، المتابعة القديمة بتتمسح." : undefined}>
+        <select id={id("stage")} name="stage" defaultValue={stage} aria-describedby={describedBy(id("stage"), editing)} className={SALES_INPUT}>
           {CLIENT_STAGES.map((s) => (
             <option key={s} value={s}>
               {STAGE_LABELS[s]}

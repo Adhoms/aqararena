@@ -6,7 +6,7 @@ import { FormReader, type FormState } from "@/lib/admin/form";
 import { deleteClient } from "@/lib/sales/client-erasure";
 import { CLIENT_GONE } from "@/lib/sales/client-lock";
 import { addClientNote, createClient, transferClient, updateClient, updateClientStatus } from "@/lib/sales/client-service";
-import { readClientForm, readClientStatus, readNote, type ClientActor } from "@/lib/sales/clients";
+import { readClientForm, readClientStatus, readDetailsWas, readNote, readStatusWas, type ClientActor } from "@/lib/sales/clients";
 import { requireSales, type SalesUser } from "@/lib/sales/session";
 
 // Each action re-reads the session (requireSales signs out a disabled account) and hands the client
@@ -31,28 +31,30 @@ export async function createClientAction(_: FormState, data: FormData): Promise<
   redirect(`/sales/clients/${result.id}`);
 }
 
-/** A client's name, phone, email and standing note. */
+/** A client's name, phone, email and standing note: what the user changed since the form was opened. */
 export async function updateClientAction(_: FormState, data: FormData): Promise<FormState> {
   const me = await requireSales();
   const f = new FormReader(data);
   const id = f.id("clientId");
   const details = readClientForm(f);
+  const was = readDetailsWas(f);
   if (!f.ok) return f.result();
   if (!id) return GONE;
-  const result = await updateClient(actor(me), id, details);
+  const result = await updateClient(actor(me), id, details, was);
   refresh();
-  return { ok: result.ok, message: result.message, errors: result.field ? { [result.field]: result.message } : undefined };
+  return result;
 }
 
-/** The stage and the next follow-up. */
+/** The stage and the next follow-up: what the user changed since the form was opened. */
 export async function updateClientStatusAction(_: FormState, data: FormData): Promise<FormState> {
   const me = await requireSales();
   const f = new FormReader(data);
   const id = f.id("clientId");
   const status = readClientStatus(f);
+  const was = readStatusWas(f);
   if (!f.ok) return f.result();
   if (!id) return GONE;
-  const result = await updateClientStatus(actor(me), id, status);
+  const result = await updateClientStatus(actor(me), id, status, was);
   refresh();
   return result;
 }
@@ -88,10 +90,14 @@ export async function transferClientAction(_: FormState, data: FormData): Promis
 /** A team lead deletes the client (a privacy request); then the list, which says what was erased. */
 export async function deleteClientAction(_: FormState, data: FormData): Promise<FormState> {
   const me = await requireSales();
-  const id = new FormReader(data).id("clientId");
+  const f = new FormReader(data);
+  const id = f.id("clientId");
+  // Checked here too: the browser's own question can be skipped.
+  if (!f.bool("confirm")) return { ok: false, message: "علّم على التأكيد الأول", errors: { confirm: "لازم تأكّد إنك عايز تمسح العميل" } };
   if (!id) return GONE;
   const result = await deleteClient(actor(me), id);
   if (!result.ok) return result;
   refresh();
-  redirect("/sales/clients?deleted=1");
+  // Each deletion has its own value, so its message is shown once (FlashNote).
+  redirect(`/sales/clients?deleted=${Date.now().toString(36)}`);
 }

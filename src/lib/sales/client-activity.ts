@@ -38,9 +38,9 @@ export type ActivityEvent =
 
 /** The text column's size (ClientActivity.text). */
 export const ACTIVITY_TEXT_MAX = 2000;
-/** A Latin unit label inside an Arabic line, isolated (first-strong isolate … pop) so the line reads in order wherever it shows. */
+/** A unit label or a name inside an Arabic line, isolated (first-strong isolate … pop) so the line reads in order wherever it shows. */
 const isolate = (s: string) => `\u2068${s}\u2069`;
-const on = (s: Subject) => `${isolate(s.unit)} في ${s.project}`;
+const on = (s: Subject) => `${isolate(s.unit)} في ${isolate(s.project)}`;
 
 function line(e: ActivityEvent): { kind: ActivityKindValue; text: string } {
   switch (e.type) {
@@ -71,7 +71,7 @@ function line(e: ActivityEvent): { kind: ActivityKindValue; text: string } {
     case "STAGE":
       return { kind: "STAGE", text: `المرحلة اتغيّرت من «${STAGE_LABELS[e.from]}» لـ «${STAGE_LABELS[e.to]}»` };
     case "TRANSFER":
-      return { kind: "TRANSFER", text: `العميل اتنقل من ${e.from} لـ ${e.to}` };
+      return { kind: "TRANSFER", text: `العميل اتنقل من ${isolate(e.from)} لـ ${isolate(e.to)}` };
   }
 }
 

@@ -19,8 +19,8 @@ const LINKS: NavLink[] = [
   { href: "/sales/me", label: "ملفي" },
 ];
 
-/** The sales menu links; marks the page the salesperson is on, and counts today's follow-ups. */
-export function SalesNav({ role, due }: { role: "AGENT" | "LEAD"; due: number }) {
+/** The sales menu links; marks the page the salesperson is on, and counts today's follow-ups (null: not counted, no badge). */
+export function SalesNav({ role, due }: { role: "AGENT" | "LEAD"; due: number | null }) {
   const pathname = usePathname();
   return LINKS.filter((link) => !link.leadsOnly || role === "LEAD").map((link) => {
     // The page itself is "page"; a page inside the section (a unit under «المخزون») is "location".
@@ -36,7 +36,7 @@ export function SalesNav({ role, due }: { role: "AGENT" | "LEAD"; due: number })
         }`}
       >
         {role === "LEAD" && link.leadLabel ? link.leadLabel : link.label}
-        {link.due && due > 0 && (
+        {link.due && due !== null && due > 0 && (
           <span className="ms-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-brass px-1.5 text-[11px] leading-5 font-semibold text-white tabular-nums dark:text-deep">
             <span aria-hidden="true">{formatCountAr(due)}</span>
             <span className="sr-only">، {countAr(due, FOLLOW_UPS_NOUN)} النهارده</span>

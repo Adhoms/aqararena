@@ -24,6 +24,11 @@ export function salesOfferWhere(developerId: string): Prisma.SalesOfferWhereInpu
   return { developerId, salesAccount: { developerId } };
 }
 
+/** Offers `me` may open: an agent their own, a team lead the team's. */
+export function openOfferWhere(me: ScopeActor): Prisma.SalesOfferWhereInput {
+  return me.role === "LEAD" ? salesOfferWhere(me.developerId) : { ...salesOfferWhere(me.developerId), salesAccountId: me.id };
+}
+
 /** What decides whether a hold still belongs in Sales. */
 export type HoldScopeFacts = {
   /** The developer of the salesperson who holds the unit. */

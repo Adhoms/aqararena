@@ -7,6 +7,7 @@ import { emailEnabled, sendEmail } from "@/lib/email";
 import { FormReader, type FormState } from "@/lib/admin/form";
 import { fill } from "@/lib/format";
 import { withinRate } from "@/lib/throttle";
+import { isBusy } from "@/lib/sales/hold-errors";
 import { OFFER_COPY } from "@/lib/sales/offer-copy";
 import { ensureOfferPdf, offerFileName, offerUrl, requestOrigin } from "@/lib/sales/offer-pdf";
 import { approveOffer, cancelOffer, createOffer, loadOffer, recordShare, type ShareChannel } from "@/lib/sales/offer-service";
@@ -65,6 +66,16 @@ export async function cancelOfferAction(_: FormState, data: FormData): Promise<F
   return result;
 }
 
+/** Notes a share. It has already happened, so a busy row (and, once an email went out, anything else) is only logged, never shown as a failure. */
+async function noteShare(...args: Parameters<typeof recordShare>) {
+  try {
+    await recordShare(...args);
+  } catch (e) {
+    if (!isBusy(e) && args[2] !== "EMAIL") throw e;
+    console.error("[offer-share] not recorded", { offer: args[1], channel: args[2] }, e);
+  }
+}
+
 const TAPPED: readonly ShareChannel[] = ["WHATSAPP", "TELEGRAM", "DEVICE"];
 
 /**
@@ -74,7 +85,7 @@ const TAPPED: readonly ShareChannel[] = ["WHATSAPP", "TELEGRAM", "DEVICE"];
 export async function recordShareAction(offerId: string, channel: Exclude<ShareChannel, "EMAIL">): Promise<void> {
   const me = await requireSales();
   if (typeof offerId !== "string" || !isId(offerId) || !TAPPED.includes(channel)) return;
-  await recordShare(actor(me), offerId, channel);
+  await noteShare(actor(me), offerId, channel);
   revalidatePath(`/sales/offers/${offerId}`);
 }
 
@@ -142,7 +153,7 @@ export async function emailOfferAction(_: FormState, data: FormData): Promise<Fo
   // For spotting abuse in the logs: the company, the offer and the address's domain, never the address.
   console.info("[offer-email]", { developer: me.developer.id, offer: offer.id, domain: to.slice(to.lastIndexOf("@") + 1).toLowerCase() });
   // The address goes on the offer and the client in the share's own transaction (recordShare), only while it is issued.
-  await recordShare(actor(me), offer.id, "EMAIL", { email: to });
+  await noteShare(actor(me), offer.id, "EMAIL", { email: to });
   revalidatePath(`/sales/offers/${offer.id}`);
   return { ok: true, message: pdf ? `اتبعت ✓ لـ ${to} والـ PDF مرفق` : `اتبعت ✓ لـ ${to} برابط العرض` };
 }

@@ -18,7 +18,7 @@ import {
 import { logActivity } from "./activity-log";
 import { phoneTakenMessage, pickClient } from "./client-service";
 import { DELETED_CLIENT_NAME, type ClientChoice } from "./clients";
-import { isBusy, isClientPhoneClash, pgCode } from "./hold-errors";
+import { isBusy, isClientPhoneClash, isDeadlock, pgCode } from "./hold-errors";
 import { BUSY, limitLockWait, lockUnit, releaseExpired, salesHoldWhere, TX_OPTIONS } from "./hold-service";
 import { unitLabel } from "./labels";
 import { asSnapshot, SNAPSHOT_VERSION, type OfferSnapshot } from "./offer-snapshot";
@@ -41,7 +41,7 @@ import {
   type OfferStatusValue,
   type UnitNow,
 } from "./offers";
-import { salesClientWhere, salesOfferWhere, salesUnitWhere } from "./scope";
+import { openOfferWhere, salesClientWhere, salesOfferWhere, salesUnitWhere } from "./scope";
 
 // Price offers (spec sections 4, 5 and 7). Creating and approving one run in a transaction that locks
 // the unit row first, like holds (hold-service.ts): a sale or a hold changing the unit at the same
@@ -515,6 +515,7 @@ export type ShareChannel = (typeof SHARE_CHANNELS)[number];
 /**
  * Notes that the salesperson shared their issued offer this way (once per channel). Ignored unless the
  * offer may be sent now (canShareOfferNow: theirs, issued, valid or only re-priced), or for any other channel.
+ * A row someone else is changing makes it throw (isBusy): the share itself has happened, so the caller logs it.
  */
 export async function recordShare(me: OfferActor, offerId: string, channel: ShareChannel, { now = new Date(), email }: { now?: Date; email?: string } = {}): Promise<void> {
   if (!(SHARE_CHANNELS as readonly string[]).includes(channel)) return;
@@ -526,7 +527,8 @@ export async function recordShare(me: OfferActor, offerId: string, channel: Shar
   const [{ state, snap }] = await withStates(me.developerId, [offer], now);
   if (!canShareOfferNow(me, offer, state)) return;
   // The offer lists each channel once (sentVia); the client's file gets a line for every share (decision 4).
-  await db.$transaction(async (tx) => {
+  const record = async (tx: Tx) => {
+    await limitLockWait(tx);
     await tx.$executeRaw`
       UPDATE "SalesOffer" SET "sentVia" = array_append("sentVia", ${channel}::"OfferChannel"), "updatedAt" = now()
       WHERE "id" = ${offer.id} AND "salesAccountId" = ${me.id} AND "developerId" = ${me.developerId}
@@ -544,7 +546,16 @@ export async function recordShare(me: OfferActor, offerId: string, channel: Shar
     if (offer.clientId && snap) {
       await logActivity(tx, me.developerId, [{ clientId: offer.clientId, salesAccountId: me.id, refId: offer.id, event: { type: "OFFER_SHARED", channel, unit: snap.unit.label, project: snap.project.nameAr } }]);
     }
-  }, TX_OPTIONS);
+  };
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await db.$transaction(record, TX_OPTIONS);
+      return;
+    } catch (e) {
+      // A team lead deleting the client at this very moment: once more, then it is the caller's (offer-actions.ts).
+      if (attempt > 1 || !isDeadlock(e)) throw e;
+    }
+  }
 }
 
 const listSelect = {
@@ -612,15 +623,19 @@ export async function pendingApprovals(lead: OfferActor, now = new Date()): Prom
   return (await withStates(lead.developerId, rows, now)).map(withLink);
 }
 
+/** How many of a client's offers their file shows, newest first; `more` says the list is cut. */
+export const CLIENT_OFFERS_LIMIT = 100;
+
 /** A client's offers with their state now: an agent sees their own offers on the client, a team lead all of them. */
-export async function clientOffers(me: OfferActor, clientId: string, now = new Date()): Promise<OfferRow[]> {
+export async function clientOffers(me: OfferActor, clientId: string, now = new Date()): Promise<{ offers: OfferRow[]; more: boolean }> {
   const rows = await db.salesOffer.findMany({
-    where: { clientId, ...salesOfferWhere(me.developerId), ...(me.role === "LEAD" ? {} : { salesAccountId: me.id }) },
+    where: { clientId, ...openOfferWhere(me) },
     orderBy: { createdAt: "desc" },
-    take: 100,
+    take: CLIENT_OFFERS_LIMIT + 1,
     select: listSelect,
   });
-  return (await withStates(me.developerId, rows, now)).map(withLink);
+  const shown = rows.slice(0, CLIENT_OFFERS_LIMIT);
+  return { offers: (await withStates(me.developerId, shown, now)).map(withLink), more: rows.length > shown.length };
 }
 
 /**

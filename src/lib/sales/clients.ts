@@ -1,5 +1,5 @@
 import type { FormReader } from "@/lib/admin/form";
-import { cairoDayEnd, fromCairoLocal } from "./cairo-time";
+import { cairoDayEnd, fromCairoLocal, toCairoLocal } from "./cairo-time";
 import { isDialable, normalizePhone } from "./fields";
 
 // A developer's clients in AqarArena Sales (spec sections 3, 4, 5.6 and 9) as pure rules, so they are
@@ -122,6 +122,59 @@ export function readClientStatus(f: FormReader, now = new Date()) {
   }
   return { stage, nextFollowUpAt };
 }
+
+/** What a client's edit forms are about, as their fields show it: text, or null when empty. */
+export type StatusText = { stage: string; nextFollowUpAt: string | null };
+export type DetailsText = { name: string; phone: string | null; email: string | null; notes: string | null };
+export const statusText = (c: { stage: string; nextFollowUpAt: Date | null }): StatusText => ({ stage: c.stage, nextFollowUpAt: c.nextFollowUpAt ? toCairoLocal(c.nextFollowUpAt) : null });
+export const detailsText = (c: DetailsText): DetailsText => ({ name: c.name, phone: c.phone, email: c.email, notes: c.notes });
+
+/** Each form posts, next to a field, the value it was opened with: <field>Was. */
+export const wasName = (field: string) => `${field}Was`;
+const readWas = (f: FormReader, field: string) => f.raw(wasName(field)) || null;
+export const readStatusWas = (f: FormReader): StatusText => ({ stage: f.raw(wasName("stage")), nextFollowUpAt: readWas(f, "nextFollowUpAt") });
+export const readDetailsWas = (f: FormReader): DetailsText => ({ name: f.raw(wasName("name")), phone: readWas(f, "phone"), email: readWas(f, "email"), notes: readWas(f, "notes") });
+
+/** The same text in a field: browsers post a text area's line breaks as \r\n, and fields are trimmed. */
+export const sameText = (a: string | null, b: string | null) => {
+  const plain = (v: string | null) => (v ?? "").replace(/\r\n?/g, "\n").trim();
+  return plain(a) === plain(b);
+};
+
+/**
+ * Saving a form opened a while ago (phase-4 review): `was` is what it was opened with, `typed` what was
+ * sent, `row` what is saved now. Only the fields the user changed are written (`data`), so a field someone
+ * else changed meanwhile keeps their value; a field both changed, to different values, is a `clash`.
+ */
+export function mergeEdit<T extends Record<string, string | null>>(was: T, typed: T, row: T): { data: Partial<T>; clash: (keyof T & string)[] } {
+  const data: Partial<T> = {};
+  const clash: (keyof T & string)[] = [];
+  for (const key of Object.keys(typed) as (keyof T & string)[]) {
+    if (sameText(typed[key], was[key]) || sameText(typed[key], row[key])) continue;
+    if (sameText(row[key], was[key])) data[key] = typed[key];
+    else clash.push(key);
+  }
+  return { data, clash };
+}
+
+/** The stages a client is done with. */
+const CLOSED_STAGES: readonly string[] = ["WON", "LOST"];
+
+/**
+ * mergeEdit for the stage and the follow-up. A save that moves the client to «اشترى» or «مكمّلش» without
+ * setting a new follow-up clears the one it was opened with (decision 13); one set by someone else
+ * meanwhile, or set later, stays.
+ */
+export function mergeStatus(was: StatusText, typed: StatusText, row: StatusText) {
+  const { data, clash } = mergeEdit(was, typed, row);
+  const untouched = sameText(typed.nextFollowUpAt, was.nextFollowUpAt) && sameText(row.nextFollowUpAt, was.nextFollowUpAt);
+  if (data.stage && CLOSED_STAGES.includes(data.stage) && untouched && row.nextFollowUpAt) data.nextFollowUpAt = null;
+  return { data, clash };
+}
+
+export const CLIENT_CHANGED = "البيانات اتغيّرت وإنت فاتح الصفحة، راجعها واحفظ تاني";
+/** Under a field both changed. */
+export const FIELD_CHANGED = "اتغيّرت وإنت فاتح الصفحة";
 
 /** A dated note on the client's file. */
 export function readNote(f: FormReader): string | null {

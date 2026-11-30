@@ -5,7 +5,7 @@ import { describeActivity } from "./client-activity";
 
 // Unit labels are Latin ("B1 · 101"): the stored line isolates them (U+2068 … U+2069) so it reads in order.
 const unit = { unit: "B1 · 101", project: "ريفان" };
-const on = "\u2068B1 · 101\u2069 في ريفان";
+const on = "\u2068B1 · 101\u2069 في \u2068ريفان\u2069";
 
 test("offers: issued, waiting, approved, rejected, cancelled and shared", () => {
   assert.deepEqual(describeActivity({ type: "OFFER_ISSUED", ...unit }), { kind: "OFFER", text: `طلع عرض سعر على ${on}` });
@@ -33,7 +33,7 @@ test("comparisons, notes, stages and transfers", () => {
   assert.deepEqual(describeActivity({ type: "COMPARISON_SHARED", units: 2 }), { kind: "COMPARISON", text: "المقارنة بين وحدتين اتبعتت على واتساب" });
   assert.deepEqual(describeActivity({ type: "NOTE", text: "  هيرد بكرة  " }), { kind: "NOTE", text: "هيرد بكرة" });
   assert.deepEqual(describeActivity({ type: "STAGE", from: "NEW", to: "NEGOTIATING" }), { kind: "STAGE", text: "المرحلة اتغيّرت من «جديد» لـ «بنتفاوض»" });
-  assert.deepEqual(describeActivity({ type: "TRANSFER", from: "أحمد", to: "سارة" }), { kind: "TRANSFER", text: "العميل اتنقل من أحمد لـ سارة" });
+  assert.deepEqual(describeActivity({ type: "TRANSFER", from: "أحمد", to: "سارة" }), { kind: "TRANSFER", text: "العميل اتنقل من \u2068أحمد\u2069 لـ \u2068سارة\u2069" });
 });
 
 test("a line never passes the column's 2000 characters", () => {

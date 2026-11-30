@@ -4,6 +4,7 @@ import { leavingSales, nothingLeaves } from "@/lib/admin/import/leaving";
 import {
   holdInSales,
   projectLeavesSales,
+  openOfferWhere,
   salesClientWhere,
   salesComparisonWhere,
   salesOfferWhere,
@@ -21,6 +22,11 @@ test("Sales shows a developer's units in published projects, of priced types", (
 
 test("Sales reads a developer's own offers, made by its own salespeople", () => {
   assert.deepEqual(salesOfferWhere("devA"), { developerId: "devA", salesAccount: { developerId: "devA" } });
+});
+
+test("the offers a salesperson may open: an agent their own, a team lead the team's", () => {
+  assert.deepEqual(openOfferWhere({ id: "a1", role: "AGENT", developerId: "devA" }), { ...salesOfferWhere("devA"), salesAccountId: "a1" });
+  assert.deepEqual(openOfferWhere({ id: "l1", role: "LEAD", developerId: "devA" }), salesOfferWhere("devA"));
 });
 
 const facts = (over: Partial<HoldScopeFacts> = {}): HoldScopeFacts => ({ holderDeveloperId: "devA", unitDeveloperId: "devA", published: true, priced: true, ...over });

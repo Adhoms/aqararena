@@ -860,15 +860,6 @@
     "more": "Show {n} more units",
     "none": "No units match this choice."
   },
-  "priceHistory": {
-    "title": "Price per m² over time",
-    "sub": "The project's average price per m² at each change to the developer's prices.",
-    "up": "Up {pct}% since {date}",
-    "down": "Down {pct}% since {date}",
-    "same": "Unchanged since {date}",
-    "perM2": "{amount} per m²",
-    "chart": "Chart of the average price per m² from {from} to {to}"
-  },
   "whatsappShare": {
     "send": "Send on WhatsApp"
   }

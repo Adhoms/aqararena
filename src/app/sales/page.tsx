@@ -121,7 +121,7 @@ export default async function SalesInventoryPage({ searchParams }: PageProps<"/s
                 )}
               </p>
             ) : (
-              <UnitResults rows={shown} basis={search.budget ? search.by : null} showProject={!project} />
+              <UnitResults rows={shown} basis={search.budget ? search.by : null} showProject={!project} owner={me.id} />
             )}
             {pages > 1 && (
               <nav aria-label="صفحات النتايج" className="flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-4">

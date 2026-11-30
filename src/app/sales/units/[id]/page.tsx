@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import ar from "@/app/[lang]/dictionaries/ar.json";
 import { Panel } from "@/components/admin/fields";
 import { PaymentCalculator } from "@/components/project/payment-calculator";
+import { CompareToggle } from "@/components/sales/compare-tray";
 import { HoldPanel } from "@/components/sales/hold-panel";
 import { MarkedPlan } from "@/components/sales/marked-plan";
 import { Money } from "@/components/sales/money";
@@ -127,11 +128,7 @@ export default async function SalesUnitPage({ params }: PageProps<"/sales/units/
                   {unit.state === "HELD" ? "مينفعش عرض سعر وهي محجوزة لزميل" : "مينفعش عرض سعر على وحدة مش متاحة"}
                 </span>
               )}
-              {/* Not built yet: plain text styled as a muted button, so it can't be focused or pressed. */}
-              <span className="inline-flex min-h-11 cursor-not-allowed items-center gap-2 rounded-full border border-dashed border-line-strong px-4 text-sm text-muted select-none sm:min-h-9">
-                إضافة للمقارنة
-                <span className="admin-badge">قريبًا</span>
-              </span>
+              <CompareToggle owner={me.id} unitId={unit.id} label={unit.label} />
               <a
                 href={`/ar/projects/${unit.project.slug}`}
                 target="_blank"

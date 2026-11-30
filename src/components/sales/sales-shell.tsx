@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { CompareTray } from "@/components/sales/compare-tray";
 import { SalesNav } from "@/components/sales/sales-nav";
 import { dueFollowUpCount } from "@/lib/sales/client-service";
 import { ROLE_LABELS } from "@/lib/sales/fields";
@@ -45,6 +46,7 @@ export async function SalesShell({ me, title, children, actions }: { me: SalesUs
         </div>
         {children}
       </main>
+      <CompareTray owner={me.id} />
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { requireSales } from "@/lib/sales/session";
 export const metadata: Metadata = { title: "عروضي" };
 
 // My offers with their state now; a team lead also gets the team's offers waiting for approval
-// (the full team page comes in phase 4).
+// (the team page shows them too).
 export default async function SalesOffersPage() {
   const me = await requireSales();
   const actor = { id: me.id, role: me.role, developerId: me.developer.id };

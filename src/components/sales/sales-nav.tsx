@@ -16,6 +16,7 @@ const LINKS: NavLink[] = [
   { href: "/sales/offers", label: "عروضي", also: "/sales/offers/" },
   // A comparison's page belongs to the compare page.
   { href: "/sales/compare", label: "المقارنة", also: "/sales/comparisons/" },
+  { href: "/sales/team", label: "الفريق", leadsOnly: true },
   { href: "/sales/me", label: "ملفي" },
 ];
 

@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { CLIENT_GONE, lockClient } from "./client-lock";
+import { CLIENT_BUSY, CLIENT_GONE, lockClient } from "./client-lock";
 import { DELETED_CLIENT_NAME, canDeleteClient, sameClientContact, type ClientActor } from "./clients";
 import { isBusy, isDeadlock } from "./hold-errors";
 import { limitLockWait, TX_OPTIONS } from "./hold-service";
@@ -16,7 +16,7 @@ import { salesClientWhere, salesOfferWhere, teamHoldWhere } from "./scope";
 
 type Result = { ok: boolean; message: string };
 const GONE: Result = { ok: false, message: CLIENT_GONE };
-const BUSY: Result = { ok: false, message: "العميل ده بيتعدّل دلوقتي، جرّب تاني بعد شوية" };
+const BUSY: Result = { ok: false, message: CLIENT_BUSY };
 export const ERASED_MESSAGE = "العميل اتمسح ✓ واسمه ورقمه وإيميله اتشالوا من عروضه وحجوزاته. الحجوزات القديمة اللي اتكتب اسمه عليها كملاحظة قبل ملفات العملاء مش بتتمسح.";
 
 const offerSelect = { id: true, salesAccountId: true, developerId: true, status: true, clientId: true, snapshot: true } satisfies Prisma.SalesOfferSelect;
@@ -36,15 +36,17 @@ async function erase(tx: Prisma.TransactionClient, lead: ClientActor, id: string
       ? await tx.salesOffer.findMany({ where: { ...scope, clientId: null, OR: [{ clientPhone: { not: null } }, { clientEmail: { not: null } }] }, select: { id: true, clientPhone: true, clientEmail: true } })
       : [];
   const matched = unlinked.filter((o) => sameClientContact(client, o)).map((o) => o.id);
-  // Then its offers, in id order (each is locked as it is cancelled or renamed).
-  const rows = await tx.salesOffer.findMany({
-    where: { ...scope, OR: [{ clientId: client.id }, ...(matched.length ? [{ id: { in: matched } }] : [])] },
-    orderBy: { id: "asc" },
-    select: offerSelect,
-  });
+  const linked = await tx.salesOffer.findMany({ where: { ...scope, clientId: client.id }, select: { id: true } });
+  const ids = [...new Set([...linked.map((o) => o.id), ...matched])];
+  // Then its offers, locked in id order, and only then read: an offer not linked to the client isn't covered
+  // by the client's lock, so an approval or a share may have changed it a moment ago.
+  if (ids.length) await tx.$queryRaw`SELECT "id" FROM "SalesOffer" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE`;
+  const rows = await tx.salesOffer.findMany({ where: { ...scope, id: { in: ids } }, orderBy: { id: "asc" }, select: offerSelect });
   for (const offer of rows) {
     if (offer.status !== "CANCELLED") {
-      const { oldPdf } = await cancelOfferTx(tx, lead, offer, now, { log: false });
+      const { count, oldPdf } = await cancelOfferTx(tx, lead, offer, now, { log: false });
+      // Read under its lock, so this can't be: nothing is erased rather than an offer left issued.
+      if (!count) throw new Error(`client-delete: offer ${offer.id} could not be cancelled`);
       if (oldPdf) pdfs.push(oldPdf);
     }
     await tx.salesOffer.update({

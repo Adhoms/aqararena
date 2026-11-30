@@ -12,6 +12,9 @@ type Action = (prev: FormState, data: FormData) => Promise<FormState>;
  */
 export const FormResultContext = createContext<((state: FormState, form: HTMLFormElement | null) => void) | null>(null);
 
+/** What a server action's redirect() rejects with on the client (next/navigation). */
+const isRedirect = (e: unknown) => typeof (e as { digest?: unknown } | null)?.digest === "string" && (e as { digest: string }).digest.startsWith("NEXT_REDIRECT;");
+
 /**
  * A form wired to a server action. Submits without React's automatic reset, so typed values
  * stay put when validation fails. Field errors are shown next to inputs by name.
@@ -36,8 +39,8 @@ type FormProps = {
   secret?: boolean;
   /**
    * For an action that redirects to what it made: the form is empty when the page is opened again, since
-   * the page left behind stays mounted (cacheComponents) with what was typed. A draft that wasn't sent and
-   * a refused one are kept.
+   * the page left behind stays mounted (cacheComponents) with what was typed. A draft that wasn't sent, and
+   * a refused one (also when the page was left before the answer came), are kept.
    */
   startOver?: boolean;
   /** `startOver` for a form with state of its own above it: called instead, when the sent form's page is left. */
@@ -64,15 +67,30 @@ function FormBody({
 }: Omit<FormProps, "secret" | "startOver"> & { onHide?: () => void }) {
   const ref = useRef<HTMLFormElement>(null);
   const report = useContext(FormResultContext);
-  const reported = useCallback(
+  // The submit went through: its action redirected. Only that marks it, never the submit itself: the user may
+  // leave the page while it runs, and a refusal that arrives then keeps the draft and its message.
+  const sent = useRef(false);
+  const visible = useRef(false);
+  const run = useCallback(
     async (prev: FormState, data: FormData) => {
-      const next = await action(prev, data);
-      report?.(next, ref.current);
-      return next;
+      sent.current = false;
+      try {
+        const next = await action(prev, data);
+        report?.(next, ref.current);
+        return next;
+      } catch (e) {
+        // The router rejects the action before it shows the page it redirects to, so this runs before Activity
+        // hides this one; on a page already left, the form starts over at once.
+        if (isRedirect(e)) {
+          if (visible.current) sent.current = true;
+          else onSent?.();
+        }
+        throw e;
+      }
     },
-    [action, report],
+    [action, report, onSent],
   );
-  const [state, dispatch, pending] = useActionState(report ? reported : action, {});
+  const [state, dispatch, pending] = useActionState(report || onSent ? run : action, {});
   const [copied, setCopied] = useState(false);
 
   // Once a secret has been shown, drop the form's state when Activity hides the page (or on unmount).
@@ -81,21 +99,20 @@ function FormBody({
   useEffect(() => {
     if (state.secret) shown.current = true;
   }, [state.secret]);
-  // Sent, and no answer came back: the action redirected (an answer, e.g. a refusal, is a new `state`).
-  const sent = useRef(false);
-  useEffect(() => {
-    sent.current = false;
-  }, [state]);
   useLayoutEffect(
-    () => () => {
-      if (shown.current) {
-        shown.current = false;
-        onHide?.();
-      }
-      if (sent.current) {
-        sent.current = false;
-        onSent?.();
-      }
+    () => {
+      visible.current = true;
+      return () => {
+        visible.current = false;
+        if (shown.current) {
+          shown.current = false;
+          onHide?.();
+        }
+        if (sent.current) {
+          sent.current = false;
+          onSent?.();
+        }
+      };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -127,7 +144,6 @@ function FormBody({
         e.preventDefault();
         if (confirmText && !window.confirm(confirmText)) return;
         setCopied(false);
-        sent.current = true;
         const data = new FormData(e.currentTarget);
         startTransition(() => dispatch(data));
       }}

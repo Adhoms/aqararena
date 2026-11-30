@@ -76,9 +76,14 @@ export function salesComparisonWhere(me: ScopeActor): Prisma.ComparisonWhereInpu
   return me.role === "LEAD" ? team : { ...team, salesAccountId: me.id };
 }
 
-/** Holds made by the salespeople of `me`'s developer, live or not (the team page's figures). */
+/** Holds made by a company's salespeople, live or not. `developerId` is the signed-in account's own, never a form's. */
+export function companyHoldWhere(developerId: string): Prisma.UnitHoldWhereInput {
+  return { salesAccount: { developerId } };
+}
+
+/** The same for a salesperson: holds made by the salespeople of `me`'s developer. */
 export function teamHoldWhere(me: ScopeActor): Prisma.UnitHoldWhereInput {
-  return { salesAccount: { developerId: me.developerId } };
+  return companyHoldWhere(me.developerId);
 }
 
 /** Every salesperson of `me`'s developer, active or not (the erasure never matches a client by one of their emails). */

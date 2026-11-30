@@ -16,6 +16,7 @@ import {
   type SchedulePlan,
 } from "@/lib/catalog/schedule";
 import { logActivity } from "./activity-log";
+import { lockClient } from "./client-lock";
 import { phoneTakenMessage, pickClient } from "./client-service";
 import { DELETED_CLIENT_NAME, type ClientChoice } from "./clients";
 import { isBusy, isClientPhoneClash, isDeadlock, pgCode } from "./hold-errors";
@@ -543,8 +544,14 @@ export async function recordShare(me: OfferActor, offerId: string, channel: Shar
       // The client's file gets the address too, if it had none (scoped like every client write).
       if (offer.clientId) await tx.client.updateMany({ where: { id: offer.clientId, ...salesClientWhere(me), email: null }, data: { email } });
     }
-    if (offer.clientId && snap) {
-      await logActivity(tx, me.developerId, [{ clientId: offer.clientId, salesAccountId: me.id, refId: offer.id, event: { type: "OFFER_SHARED", channel, unit: snap.unit.label, project: snap.project.nameAr } }]);
+    // Only while the client is still the salesperson's to follow (read under its lock): one handed to a
+    // colleague gets no line from them.
+    const client =
+      offer.clientId && snap && (await lockClient(tx, me.developerId, offer.clientId, "KEY SHARE"))
+        ? await tx.client.findFirst({ where: { id: offer.clientId, ...salesClientWhere(me) }, select: { id: true } })
+        : null;
+    if (client && snap) {
+      await logActivity(tx, me.developerId, [{ clientId: client.id, salesAccountId: me.id, refId: offer.id, event: { type: "OFFER_SHARED", channel, unit: snap.unit.label, project: snap.project.nameAr } }]);
     }
   };
   for (let attempt = 1; ; attempt++) {

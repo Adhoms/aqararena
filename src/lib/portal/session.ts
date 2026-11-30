@@ -40,7 +40,8 @@ export type PortalAccount = {
   username: string;
   developerId: string;
   mustChangePassword: boolean;
-  developer: { id: string; nameAr: string; nameEn: string; slug: string };
+  /** `salesEnabled`: the company has AqarArena Sales (the admin turns it on). */
+  developer: { id: string; nameAr: string; nameEn: string; slug: string; salesEnabled: boolean };
 };
 
 /** The signed-in, active account with its developer, or null. */
@@ -62,7 +63,7 @@ export async function currentAccount(): Promise<PortalAccount | null> {
       developerId: true,
       sessionVersion: true,
       mustChangePassword: true,
-      developer: { select: { id: true, nameAr: true, nameEn: true, slug: true } },
+      developer: { select: { id: true, nameAr: true, nameEn: true, slug: true, salesEnabled: true } },
     },
   });
   if (!account || account.status !== "ACTIVE" || !account.developer || account.sessionVersion !== version) return null;

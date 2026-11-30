@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
+import { HOLDS_NOUN, countAr, formatCountAr } from "@/lib/format";
+import { liveHoldWhere } from "@/lib/sales/hold-service";
 import { requireAdmin } from "@/lib/admin/auth";
-import { deleteDeveloper } from "@/app/admin/actions";
+import { deleteDeveloper, setDeveloperSales } from "@/app/admin/actions";
 import { AdminShell } from "@/components/admin/admin-shell";
-import { DeleteButton } from "@/components/admin/admin-form";
+import { AdminForm, DeleteButton } from "@/components/admin/admin-form";
 import { DeveloperForm } from "@/components/admin/developer-form";
 
 export default async function EditDeveloperPage({ params, searchParams }: PageProps<"/admin/developers/[id]">) {
@@ -16,6 +18,11 @@ export default async function EditDeveloperPage({ params, searchParams }: PagePr
     include: { projects: { select: { id: true, nameAr: true, published: true }, orderBy: { nameEn: "asc" } } },
   });
   if (!developer) notFound();
+  const [team, liveHolds] = await Promise.all([
+    db.salesAccount.count({ where: { developerId: id, status: "ACTIVE" } }),
+    db.unitHold.count({ where: { ...liveHoldWhere(), salesAccount: { developerId: id } } }),
+  ]);
+  const salesOn = developer.salesEnabled;
 
   return (
     <AdminShell
@@ -43,6 +50,33 @@ export default async function EditDeveloperPage({ params, searchParams }: PagePr
             </li>
           ))}
         </ul>
+      </section>
+      <section className="admin-panel flex flex-col gap-3">
+        <h2 className="flex flex-wrap items-center gap-3 font-display text-xl">
+          AqarArena Sales <span className={salesOn ? "admin-badge" : "admin-badge-off"}>{salesOn ? "مفعّل" : "متوقف"}</span>
+        </h2>
+        <p className="text-sm text-muted">
+          {salesOn
+            ? "فريق مبيعات الشركة يقدر يدخل ويشتغل. الإيقاف بيخرّجهم من كل الأجهزة ويلغي حجوزاتهم المؤقتة، ومابيمسحش حاجة. الروابط اللي اتبعتت للعملاء بتفضل شغالة."
+            : "محدش من فريق الشركة يقدر يدخل AqarArena Sales. حسابات الفريق وعملاؤه وعروضه محفوظين وبيرجعوا مع التفعيل."}
+        </p>
+        <p className="text-sm">
+          حسابات شغالة: <b>{formatCountAr(team)}</b> · حجوزات مؤقتة سارية: <b>{formatCountAr(liveHolds)}</b>
+        </p>
+        <AdminForm
+          action={setDeveloperSales}
+          submitLabel={salesOn ? "إيقاف Sales للشركة" : "تفعيل Sales للشركة"}
+          pendingLabel={salesOn ? "جارٍ الإيقاف…" : "جارٍ التفعيل…"}
+          submitClassName={salesOn ? "admin-btn-danger" : "admin-btn"}
+          confirmText={
+            salesOn
+              ? `إيقاف AqarArena Sales لـ «${developer.nameAr}»؟ الفريق هيخرج من كل الأجهزة${liveHolds ? `، وهيتلغى ${countAr(liveHolds, HOLDS_NOUN)}` : ""}.`
+              : undefined
+          }
+        >
+          <input type="hidden" name="id" value={developer.id} />
+          <input type="hidden" name="enabled" value={salesOn ? "off" : "on"} />
+        </AdminForm>
       </section>
       <section className="admin-panel flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">حذف المطور يحذف كل مشروعاته وبياناتها.</p>

@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { FormReader, type FormState } from "@/lib/admin/form";
 import { MIN_PASSWORD, UNMATCHABLE_HASH, hashPassword, normalizeUsername, verifyPassword } from "@/lib/portal/password";
 import { readSalesPerson } from "@/lib/sales/fields";
+import { SALES_OFF } from "@/lib/sales/hold-service";
 import { requireSales, startSalesSession } from "@/lib/sales/session";
 import { clearFailures, clientIp, lockedMessage, lockedMinutes, recordFailure, signInAddressKey } from "@/lib/throttle";
 
@@ -18,7 +19,7 @@ export async function salesLogin(_: FormState, data: FormData): Promise<FormStat
   const keys = [signInAddressKey("sales", await clientIp()), ...(username ? [`sales-user:${username}`] : [])];
   const wait = await lockedMinutes(keys);
   if (wait) return { ok: false, message: lockedMessage(wait) };
-  const account = username ? await db.salesAccount.findUnique({ where: { username } }) : null;
+  const account = username ? await db.salesAccount.findUnique({ where: { username }, include: { developer: { select: { salesEnabled: true } } } }) : null;
   const matches = await verifyPassword(password, account?.passwordHash ?? UNMATCHABLE_HASH);
   if (!account || !matches) {
     await slow();
@@ -28,6 +29,7 @@ export async function salesLogin(_: FormState, data: FormData): Promise<FormStat
   // Only the account counter is cleared; the address counter keeps counting so one login cannot reset it.
   await clearFailures(keys.filter((k) => k.startsWith("sales-user:")));
   if (account.status !== "ACTIVE") return { ok: false, message: "الحساب ده موقوف. كلّم مدير الحساب في شركتك." };
+  if (!account.developer.salesEnabled) return { ok: false, message: SALES_OFF };
   await startSalesSession(account);
   await db.salesAccount.update({ where: { id: account.id }, data: { lastLoginAt: new Date() } });
   redirect(account.mustChangePassword ? "/sales/password" : "/sales");

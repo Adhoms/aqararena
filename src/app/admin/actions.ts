@@ -1,6 +1,6 @@
 "use server";
 
-import { updateTag } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
@@ -17,6 +17,7 @@ import { findTwinUnit, zoneOfProject } from "@/lib/units";
 import { HOLDS_NOUN, countAr } from "@/lib/format";
 import { releaseHoldsOfUnavailable, releaseHoldsOutOfSales } from "@/lib/sales/hold-service";
 import { deleteOfferPdfs } from "@/lib/sales/offer-blob";
+import { setSalesEnabled } from "@/lib/sales/sales-switch";
 import { projectLeavesSales } from "@/lib/sales/scope";
 import { PHOTO_GROUPS, SUB_TYPES, ZONE_KINDS } from "@/lib/property";
 
@@ -80,6 +81,20 @@ export async function saveDeveloper(_: FormState, data: FormData): Promise<FormS
   published();
   if (newId) redirect(`/admin/developers/${newId}?created=1`);
   return SAVED;
+}
+
+/** Turns AqarArena Sales on or off for a company (sales-switch.ts). */
+export async function setDeveloperSales(_: FormState, data: FormData): Promise<FormState> {
+  await requireAdmin();
+  const f = new FormReader(data);
+  const id = f.id("id");
+  const value = data.get("enabled");
+  if (!id || (value !== "on" && value !== "off")) return { ok: false, message: "طلب غير صحيح" };
+  const result = await setSalesEnabled(id, value === "on");
+  if (!result.ok) return { ok: false, message: result.message };
+  console.info("[sales-switch]", { developer: id, enabled: value === "on", released: result.released });
+  revalidatePath(`/admin/developers/${id}`);
+  return { ok: true, message: result.released ? `${result.message} واتلغى ${countAr(result.released, HOLDS_NOUN)}` : result.message };
 }
 
 export async function deleteDeveloper(data: FormData) {

@@ -1,3 +1,5 @@
+import type { Prisma } from "@/generated/prisma/client";
+
 // The team page's figures (spec 5.8; phase-4 decision 7) as pure functions: one row per salesperson
 // over the last 30 days, the busiest first. The counting queries are in team-service.ts.
 
@@ -10,6 +12,15 @@ export type TeamCounts = Record<keyof TeamFigures, Map<string, number>>;
 
 /** Where the period starts. */
 export const sinceDays = (now: Date, days = TEAM_DAYS) => new Date(now.getTime() - days * 86_400_000);
+
+/**
+ * Holds confirmed in the period, counted as sales. One without its time (confirmed by the version still
+ * running while a deploy added the column) counts by its last change, which was the confirming.
+ */
+export const soldSince = (since: Date): Prisma.UnitHoldWhereInput => ({
+  status: "CONVERTED",
+  OR: [{ convertedAt: { gte: since } }, { convertedAt: null, updatedAt: { gte: since } }],
+});
 
 /** Active salespeople always; a disabled one only when the period has something of theirs. Most sales, then offers, then holds first. */
 export function teamRows(members: TeamMember[], counts: TeamCounts): TeamRow[] {

@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { releaseExpiredOnLoad, salesHoldWhere } from "./hold-service";
 import { salesOfferWhere, salesUnitWhere, teamHoldWhere, type ScopeActor } from "./scope";
-import { sinceDays, teamRows, type TeamRow } from "./team";
+import { sinceDays, soldSince, teamRows, type TeamRow } from "./team";
 
 const byAccount = (rows: { salesAccountId: string; _count: { _all: number } }[]) => new Map(rows.map((r) => [r.salesAccountId, r._count._all]));
 
@@ -18,7 +18,7 @@ export async function teamActivity(lead: ScopeActor, now = new Date()): Promise<
     // Offers that went out in the period (at once or on approval), as «ملفي» counts them.
     db.salesOffer.groupBy({ by: ["salesAccountId"], where: { ...salesOfferWhere(dev), wasIssued: true, issuedAt: { gte: since } }, _count: { _all: true } }),
     db.unitHold.groupBy({ by: ["salesAccountId"], where: { ...teamHoldWhere(lead), createdAt: { gte: since } }, _count: { _all: true } }),
-    db.unitHold.groupBy({ by: ["salesAccountId"], where: { ...teamHoldWhere(lead), status: "CONVERTED", convertedAt: { gte: since } }, _count: { _all: true } }),
+    db.unitHold.groupBy({ by: ["salesAccountId"], where: { ...teamHoldWhere(lead), ...soldSince(since) }, _count: { _all: true } }),
     // Live in Sales: on a unit Sales still shows this developer, as «حجوزاتي» lists them.
     db.unitHold.groupBy({ by: ["salesAccountId"], where: { ...salesHoldWhere(dev, now), unit: salesUnitWhere(dev) }, _count: { _all: true } }),
   ]);

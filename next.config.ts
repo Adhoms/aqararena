@@ -15,22 +15,22 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
 ];
 
+// A client's offer or comparison is never indexed, never kept by a browser or shared cache (it changes
+// when it is cancelled, expires or a unit is sold, and the token is the only key), and its link never
+// leaves in a Referer. Listed after the site-wide entry, so this Referrer-Policy wins.
+const privateLinkHeaders = [
+  { key: "X-Robots-Tag", value: "noindex, nofollow" },
+  { key: "Referrer-Policy", value: "no-referrer" },
+  { key: "Cache-Control", value: "private, no-store" },
+];
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      // A client's offer is never indexed, never kept by a browser or shared cache (it changes when it is
-      // cancelled or expires, and the token is the only key), and its link never leaves in a Referer.
-      // Listed after the site-wide entry, so this Referrer-Policy wins for /o.
-      {
-        source: "/o/:path*",
-        headers: [
-          { key: "X-Robots-Tag", value: "noindex, nofollow" },
-          { key: "Referrer-Policy", value: "no-referrer" },
-          { key: "Cache-Control", value: "private, no-store" },
-        ],
-      },
+      { source: "/o/:path*", headers: privateLinkHeaders },
+      { source: "/c/:path*", headers: privateLinkHeaders },
     ];
   },
   async redirects() {

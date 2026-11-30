@@ -92,7 +92,7 @@ export function ComparisonTable<U extends TableUnit>({ units, head }: { units: U
           <tr>
             <td style={PINNED} className="sticky start-0 z-10 border-b border-line" />
             {units.map((u, i) => (
-              <th key={i} scope="col" className="min-w-[8.75rem] border-b border-line px-2.5 pb-3 text-start align-bottom font-normal">
+              <th key={i} scope="col" className="min-w-[8.75rem] border-b border-line px-2.5 pb-3 text-start align-top font-normal">
                 <span className="flex flex-col items-start gap-1.5">
                   <bdi dir="ltr" className="font-semibold text-ink">
                     {u.label}

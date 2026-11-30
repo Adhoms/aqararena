@@ -23,8 +23,9 @@ export async function setSalesEnabled(developerId: string, enabled: boolean, now
         if (enabled) return 0;
         // The accounts next, in id order: a hold or an offer being made right now has its account
         // share-locked, so this waits for it and the release below sees it; one that starts later waits
-        // here, then reads the switch off (salesIsOn).
-        await tx.$queryRaw`SELECT "id" FROM "SalesAccount" WHERE "developerId" = ${developerId} ORDER BY "id" FOR UPDATE`;
+        // here, then reads the switch off (salesIsOn). NO KEY UPDATE is enough for that (it conflicts with
+        // their FOR SHARE), and leaves alone an import that is writing a line or a notice for an account.
+        await tx.$queryRaw`SELECT "id" FROM "SalesAccount" WHERE "developerId" = ${developerId} ORDER BY "id" FOR NO KEY UPDATE`;
         await tx.salesAccount.updateMany({ where: { developerId }, data: { sessionVersion: { increment: 1 } } });
         return releaseHoldsOfCompany(tx, developerId, now);
       }, TX_OPTIONS);

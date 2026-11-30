@@ -21,6 +21,7 @@ import { DELETED_CLIENT_NAME, type ClientChoice } from "./clients";
 import { isBusy, isClientPhoneClash, isDeadlock, pgCode } from "./hold-errors";
 import { BUSY, limitLockWait, lockUnit, releaseExpired, salesHoldWhere, salesIsOn, TX_OPTIONS } from "./hold-service";
 import { unitLabel } from "./labels";
+import { closeRequestNotices, nameOf, notify, teamLeadIds } from "./notify";
 import { deleteOfferPdfs } from "./offer-blob";
 import { asSnapshot, SNAPSHOT_VERSION, type OfferSnapshot } from "./offer-snapshot";
 import { isOfferToken, newOfferToken } from "./offer-token";
@@ -375,6 +376,13 @@ export async function createOffer(me: OfferActor, input: OfferInput, { client = 
           event: { type: decision.status === "ISSUED" ? "OFFER_ISSUED" : "OFFER_PENDING", unit: unitLabel(unit), project: unit.typology.project.nameAr },
         },
       ]);
+      if (decision.status === "PENDING_APPROVAL") {
+        const event = { kind: "OFFER_PENDING" as const, unit: unitLabel(unit), project: unit.typology.project.nameAr, by: salesperson.nameAr, discountPct: input.discountPct };
+        await notify(
+          tx,
+          (await teamLeadIds(tx, me.developerId)).filter((id) => id !== me.id).map((to) => ({ to, refId: offer.id, event })),
+        );
+      }
       return { ok: true, id: offer.id, status: decision.status };
     }, TX_OPTIONS);
   } catch (e) {
@@ -445,6 +453,12 @@ export async function approveOffer(lead: OfferActor, offerId: string, { client =
       if (count && offer.clientId) {
         await logActivity(tx, lead.developerId, [{ clientId: offer.clientId, salesAccountId: lead.id, refId: offer.id, event: { type: "OFFER_APPROVED", unit: snap.unit.label, project: snap.project.nameAr } }]);
       }
+      if (count) {
+        await closeRequestNotices(tx, offer.id, now);
+        if (offer.salesAccountId !== lead.id) {
+          await notify(tx, [{ to: offer.salesAccountId, refId: offer.id, event: { kind: "OFFER_APPROVED", unit: snap.unit.label, project: snap.project.nameAr, by: await nameOf(tx, lead.id) } }]);
+        }
+      }
       return count ? { ok: true, message: "اتوافق ✓ والعرض بقى ساري" } : DECIDED;
     }, TX_OPTIONS);
   } catch (e) {
@@ -477,6 +491,13 @@ export async function cancelOfferTx(tx: Tx, actor: OfferActor, offer: CancelFact
     // A team lead turning down a colleague's request rejects it; anything else cancels.
     const type = pending && offer.salesAccountId !== actor.id ? "OFFER_REJECTED" : "OFFER_CANCELLED";
     await logActivity(tx, actor.developerId, [{ clientId: offer.clientId, salesAccountId: actor.id, refId: offer.id, event: { type, unit: snap.unit.label, project: snap.project.nameAr } }]);
+  }
+  if (count) {
+    if (pending) await closeRequestNotices(tx, offer.id, now);
+    if (snap && offer.salesAccountId !== actor.id) {
+      const kind = pending ? "OFFER_REJECTED" : "OFFER_CANCELLED";
+      await notify(tx, [{ to: offer.salesAccountId, refId: offer.id, event: { kind, unit: snap.unit.label, project: snap.project.nameAr, by: await nameOf(tx, actor.id) } }]);
+    }
   }
   return { count, oldPdf: count ? (row?.pdfUrl ?? null) : null };
 }

@@ -2,11 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { emailEnabled, sendEmail } from "@/lib/email";
 import { FormReader, type FormState } from "@/lib/admin/form";
 import { fill } from "@/lib/format";
 import { clearExpired, withinRate } from "@/lib/throttle";
 import { isBusy } from "@/lib/sales/hold-errors";
+import { emailOfferDecided, emailOfferPending } from "@/lib/sales/notice-email";
 import { OFFER_COPY } from "@/lib/sales/offer-copy";
 import { ensureOfferPdf, offerFileName, offerUrl, requestOrigin } from "@/lib/sales/offer-pdf";
 import { approveOffer, cancelOffer, createOffer, loadOffer, recordShare, type ShareChannel } from "@/lib/sales/offer-service";
@@ -42,6 +44,7 @@ export async function createOfferAction(_: FormState, data: FormData): Promise<F
   if (!f.ok || !input.unitId || !input.planId) return f.result();
   const result = await createOffer(actor(me), { ...input, unitId: input.unitId, planId: input.planId });
   if (!result.ok) return { ok: false, message: result.message };
+  if (result.status === "PENDING_APPROVAL") after(() => emailOfferPending(me.developer.id, result.id));
   revalidatePath("/sales", "layout");
   redirect(`/sales/offers/${result.id}`);
 }
@@ -52,6 +55,7 @@ export async function approveOfferAction(_: FormState, data: FormData): Promise<
   const id = new FormReader(data).id("offerId");
   if (!id) return GONE;
   const result = await approveOffer(actor(me), id);
+  if (result.ok) after(() => emailOfferDecided(me.developer.id, id));
   revalidatePath("/sales", "layout");
   return result;
 }
@@ -62,6 +66,7 @@ export async function cancelOfferAction(_: FormState, data: FormData): Promise<F
   const id = new FormReader(data).id("offerId");
   if (!id) return GONE;
   const result = await cancelOffer(actor(me), id);
+  if (result.ok) after(() => emailOfferDecided(me.developer.id, id));
   revalidatePath("/sales", "layout");
   return result;
 }

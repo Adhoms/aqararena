@@ -72,6 +72,7 @@ export const CLIENTS_NOUN: CountNoun = { one: "عميل", two: "عميلين", f
 /** A sale on the team page: a hold confirmed (CONVERTED). */
 export const SALES_NOUN: CountNoun = { one: "بيعة", two: "بيعتين", few: "بيعات" };
 export const FOLLOW_UPS_NOUN: CountNoun = { one: "متابعة", two: "متابعتين", few: "متابعات" };
+export const NOTICES_NOUN: CountNoun = { one: "تنبيه", two: "تنبيهين", few: "تنبيهات" };
 
 /**
  * A number with its noun, by the Arabic rule: 1 alone ("ساعة"), 2 as the dual ("ساعتين"), 3 to 10

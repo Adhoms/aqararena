@@ -24,9 +24,10 @@ import { DELETED_CLIENT_NAME, detailsText, phoneKey, statusText, type ClientActo
 import { comparisonRows, createComparison, loadComparison } from "../src/lib/sales/comparison-service";
 import { cancelHold, createHold, releaseExpired, releaseHoldsOfAccount, SALES_OFF, TX_OPTIONS } from "../src/lib/sales/hold-service";
 import { salesPlans } from "../src/lib/sales/inventory";
-import { createOffer, loadOffer, pendingApprovals, recordShare } from "../src/lib/sales/offer-service";
+import { approveOffer, cancelOffer, createOffer, loadOffer, pendingApprovals, recordShare } from "../src/lib/sales/offer-service";
 import { newOfferToken } from "../src/lib/sales/offer-token";
 import { recipientKey } from "../src/lib/sales/recipient-key";
+import { markNoticesRead, myNotices, noticeCount } from "../src/lib/sales/notice-service";
 import { setSalesEnabled } from "../src/lib/sales/sales-switch";
 import { teamActivity } from "../src/lib/sales/team-service";
 
@@ -47,6 +48,7 @@ async function main() {
   const tag = `scope-${Date.now()}`;
   let devY: string | null = null;
   let devXWas: { id: string; salesEnabled: boolean } | null = null;
+  let devXLimits: { agentDiscountPct: Prisma.Decimal; leadDiscountPct: Prisma.Decimal } | null = null;
   try {
     const units = await db.unit.findMany({
       where: { availability: "AVAILABLE", holds: { none: { status: "ACTIVE" } }, typology: { priceFrom: { not: null }, project: { published: true } } },
@@ -93,6 +95,63 @@ async function main() {
     assert.equal((await setSalesEnabled(devX, true)).ok, true);
     assert.equal((await createHold({ account: agent1, unitId: u1, clientNote: null })).ok, true, "on again");
     await db.unitHold.deleteMany({ where: { salesAccountId: agent1.id } });
+    assert.equal(await db.salesNotice.count({ where: { salesAccountId: agent1.id } }), 0, "a hold that ended with the company's Sales is no notice");
+
+    {
+      // Notices (notify.ts): the team's leads hear of an offer waiting for them, its salesperson of the
+      // decision, a holder of an end that wasn't theirs; nobody of another company, and no client's name.
+      const limits = await db.developer.findUniqueOrThrow({ where: { id: devX }, select: { agentDiscountPct: true, leadDiscountPct: true } });
+      devXLimits = limits;
+      await db.developer.update({ where: { id: devX }, data: { agentDiscountPct: 0, leadDiscountPct: 5 } });
+      const kinds = async (a: ClientActor) => (await db.salesNotice.findMany({ where: { salesAccountId: a.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] })).map((n) => `${n.kind}${n.readAt ? " read" : ""}`);
+      const plansOf = plansForType((await salesPlans(devX, [(await db.unit.findUniqueOrThrow({ where: { id: u1 }, select: { typology: { select: { projectId: true } } } })).typology.projectId])).values().next().value ?? [], (await db.unit.findUniqueOrThrow({ where: { id: u1 } })).typologyId);
+      const secret = `سري ${tag}`;
+      const ask = async () => {
+        const made = await createOffer(agent1, { unitId: u1, planId: plansOf[0].id, client: { new: { name: secret, phone: null, phoneKey: null, email: null } }, discountPct: 3, language: "ar", validityDays: 7 });
+        assert.equal(made.ok && made.status, "PENDING_APPROVAL", JSON.stringify(made));
+        return made.ok ? made.id : "";
+      };
+      const [yes, no] = [await ask(), await ask()];
+      assert.deepEqual(await kinds(lead), ["OFFER_PENDING", "OFFER_PENDING"]);
+      assert.deepEqual([await kinds(agent1), await kinds(agent2), await kinds(leadY)], [[], [], []], "nobody else hears of the request");
+      assert.equal((await approveOffer(lead, yes)).ok, true);
+      assert.equal((await cancelOffer(lead, no)).ok, true);
+      assert.deepEqual(await kinds(agent1), ["OFFER_APPROVED", "OFFER_REJECTED"]);
+      assert.deepEqual(await kinds(lead), ["OFFER_PENDING read", "OFFER_PENDING read"], "a decided request needs nobody's eyes");
+      assert.equal((await cancelOffer(agent1, yes)).ok, true);
+      assert.equal((await kinds(agent1)).length, 2, "their own cancel is no news to them");
+      assert.equal((await createHold({ account: agent1, unitId: u1, clientNote: secret })).ok, true);
+      const held = await db.unitHold.findFirstOrThrow({ where: { salesAccountId: agent1.id, status: "ACTIVE" } });
+      assert.equal((await cancelHold(lead, held.id)).ok, true);
+      assert.equal((await createHold({ account: agent1, unitId: u1, clientNote: null })).ok, true);
+      const own = await db.unitHold.findFirstOrThrow({ where: { salesAccountId: agent1.id, status: "ACTIVE" } });
+      assert.equal((await cancelHold(agent1, own.id)).ok, true);
+      assert.equal((await createHold({ account: agent1, unitId: u1, clientNote: null })).ok, true);
+      await db.unitHold.updateMany({ where: { salesAccountId: agent1.id, status: "ACTIVE" }, data: { expiresAt: new Date(Date.now() - HOUR) } });
+      assert.equal(await noticeCount(agent1), 4, "two decisions, the lead's cancel, and the hold that ran out unseen");
+      const page = await myNotices(agent1);
+      assert.deepEqual(page.notices.map((n) => n.kind).reverse(), ["OFFER_APPROVED", "OFFER_REJECTED", "HOLD_ENDED", "HOLD_ENDED"]);
+      assert.equal(page.notices.some((n) => n.text.includes(secret)), false, "no client's name in a notice");
+      await markNoticesRead(agent2, page.notices[0].id);
+      await markNoticesRead(agent2);
+      assert.equal((await myNotices(agent1)).unread, 4, "nobody marks a colleague's notices read");
+      await markNoticesRead(agent1);
+      assert.equal((await myNotices(agent1)).unread, 0);
+      // A handover tells its new owner; the next one takes that notice away; an erasure leaves none.
+      const handed = await createClient(agent1, { name: secret, phone: null, phoneKey: null, email: null, stage: "NEW", nextFollowUpAt: null, notes: null });
+      assert.ok(handed.ok);
+      assert.equal((await transferClient(lead, handed.id, agent2.id)).ok, true);
+      assert.deepEqual(await kinds(agent2), ["CLIENT_RECEIVED"]);
+      assert.equal((await transferClient(lead, handed.id, agent1.id)).ok, true);
+      assert.deepEqual(await kinds(agent2), []);
+      assert.equal((await deleteClient(lead, handed.id)).ok, true);
+      assert.equal(await db.salesNotice.count({ where: { refId: handed.id } }), 0);
+      await db.salesNotice.deleteMany({ where: { salesAccount: { username: { startsWith: tag } } } });
+      await db.salesOffer.deleteMany({ where: { salesAccountId: agent1.id } });
+      await db.unitHold.deleteMany({ where: { OR: [{ salesAccountId: agent1.id }, { releasedById: lead.id }] } });
+      await db.client.deleteMany({ where: { ownerId: agent1.id } });
+      await db.developer.update({ where: { id: devX }, data: limits });
+    }
 
     const due = { stage: "NEW" as const, nextFollowUpAt: new Date(Date.now() - 60_000), notes: null };
     const person = (name: string, phone: string | null, email: string | null = null) => ({ name, phone, phoneKey: phoneKey(phone), email, ...due });
@@ -319,7 +378,7 @@ async function main() {
     );
   } finally {
     try {
-      if (devXWas) await db.developer.update({ where: { id: devXWas.id }, data: { salesEnabled: devXWas.salesEnabled } });
+      if (devXWas) await db.developer.update({ where: { id: devXWas.id }, data: { salesEnabled: devXWas.salesEnabled, ...devXLimits } });
       if (devY) await db.developer.delete({ where: { id: devY } });
       const accounts = { username: { startsWith: tag } };
       await db.comparison.deleteMany({ where: { salesAccount: accounts } });

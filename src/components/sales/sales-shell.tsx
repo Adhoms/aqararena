@@ -4,6 +4,7 @@ import { CompareTray } from "@/components/sales/compare-tray";
 import { SalesNav } from "@/components/sales/sales-nav";
 import { dueFollowUpCount } from "@/lib/sales/client-service";
 import { ROLE_LABELS } from "@/lib/sales/fields";
+import { noticeCount } from "@/lib/sales/notice-service";
 import type { SalesUser } from "@/lib/sales/session";
 
 const brand = (
@@ -13,9 +14,10 @@ const brand = (
   </span>
 );
 
-/** Header and frame for every signed-in /sales page. Reads today's follow-ups for the menu's badge. `comparing`: the units the page itself compares. */
+/** Header and frame for every signed-in /sales page. Reads today's follow-ups and the notices for the menu's badges. `comparing`: the units the page itself compares. */
 export async function SalesShell({ me, title, children, actions, comparing }: { me: SalesUser; title: ReactNode; children: ReactNode; actions?: ReactNode; comparing?: string[] }) {
-  const due = await dueFollowUpCount({ id: me.id, role: me.role, developerId: me.developer.id });
+  const actor = { id: me.id, role: me.role, developerId: me.developer.id };
+  const [due, notices] = await Promise.all([dueFollowUpCount(actor), noticeCount(actor)]);
   return (
     <div className="min-h-screen">
       <header className="sm:sticky sm:top-0 z-20 border-b border-line bg-ground/90 backdrop-blur">
@@ -25,7 +27,7 @@ export async function SalesShell({ me, title, children, actions, comparing }: { 
           </Link>
           <span className="admin-badge">{me.developer.nameAr}</span>
           <nav aria-label="قائمة المبيعات" className="flex flex-wrap gap-1 text-sm">
-            <SalesNav role={me.role} due={due} />
+            <SalesNav role={me.role} counts={{ due, notices }} />
           </nav>
           <div className="ms-auto flex items-center gap-3 text-sm">
             <span className="text-muted">

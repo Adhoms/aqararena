@@ -73,6 +73,8 @@ async function erase(tx: Prisma.TransactionClient, lead: ClientActor, id: string
   // The hashed counters of the addresses its offers were emailed to (recipient-key.ts).
   const recipients = [client.email, ...rows.map((o) => o.clientEmail)].flatMap((email) => recipientKey(email) ?? []);
   if (recipients.length) await tx.authThrottle.deleteMany({ where: { key: { in: [...new Set(recipients)] } } });
+  // Notices never name a client (notices.ts); the one that links to this file goes with it.
+  await tx.salesNotice.deleteMany({ where: { kind: "CLIENT_RECEIVED", refId: client.id } });
   await tx.client.delete({ where: { id: client.id } });
   return { offers: rows.length };
 }

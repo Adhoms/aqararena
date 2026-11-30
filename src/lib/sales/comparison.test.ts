@@ -131,6 +131,34 @@ test("the delivery payment; on a delivered project it is paid at contract, as in
   }
 });
 
+test("a delivery payment after the last installment is the offer's last row, rounding included", () => {
+  // 10% + 5% at handover of a price that doesn't divide evenly; handover two years after the last installment.
+  for (const price of [4_999_999, 3_333_337]) {
+    const p = plan({ years: 1, deliveryPaymentPct: 5 });
+    const offer = buildSchedule(price, planSteps({ ...p, steps: [] }, 36), 0, 36);
+    assert.equal(planFigures(price, [p], 36)[0].delivery, offer.rows.at(-1)!.amount, String(price));
+  }
+  // Nothing between contract and handover: the same last row.
+  const p = plan({ downPaymentPct: 33.33, deliveryPaymentPct: 66.67, years: 3 });
+  const offer = buildSchedule(4_999_999, planSteps({ ...p, steps: [] }, HANDOVER), 0, HANDOVER);
+  assert.equal(planFigures(4_999_999, [p], HANDOVER)[0].delivery, offer.rows.at(-1)!.amount);
+  // On an installment's month the row holds both: the delivery share alone.
+  assert.equal(planFigures(4_800_000, [plan({ years: 1, deliveryPaymentPct: 5 })], 12)[0].delivery, 240_000);
+});
+
+test("a custom schedule that starts after the contract: «أول دفعة», not «مقدم»", () => {
+  const steps = (first: number) =>
+    plan({
+      steps: [
+        { monthOffset: first, pct: 20, kind: "PAYMENT" },
+        { monthOffset: 24, pct: 80, kind: "PAYMENT" },
+      ],
+    });
+  assert.deepEqual(lines(steps(0))[0], ["مقدم", 960_000]);
+  assert.deepEqual(lines(steps(3))[0], ["أول دفعة", 960_000]);
+  assert.equal(figures(steps(0)).later, undefined, "only said when it is later");
+});
+
 test("a plan without a down payment says so", () => {
   assert.deepEqual(lines(plan({ downPaymentPct: 0 })), [
     ["من غير مقدم", null],
@@ -215,6 +243,7 @@ test("a snapshot with one broken part is not read at all", () => {
     "a null plan": withUnit({ plans: [null] }),
     "a plan without a name": withPlan({ name: null }),
     "a plan without a first payment": withPlan({ down: undefined }),
+    "a later first payment that isn't a yes or no": withPlan({ later: "yes" }),
     "an unknown frequency": withPlan({ frequency: "WEEKLY" }),
     "an installment without its frequency": withPlan({ frequency: null }),
     "no developer": { ...s, developer: undefined },

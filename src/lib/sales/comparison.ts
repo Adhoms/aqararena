@@ -52,8 +52,10 @@ export type ComparisonPlan = {
   cash: boolean;
   /** A custom schedule: its payments differ, so only their monthly average is given. */
   average: boolean;
-  /** Paid at contract, as in an offer's first row: on a delivered project with the delivery payment in it. */
+  /** The first payment, as in an offer's first row: at contract (on a delivered project with the delivery payment in it), unless `later`. */
   down: number;
+  /** A custom schedule whose first payment is some months after the contract. Absent otherwise. */
+  later?: true;
   /** Each equal payment and how often it is made; null on a cash plan, a custom schedule, or without installments. */
   installment: number | null;
   frequency: InstallmentFrequency | null;
@@ -108,8 +110,15 @@ export function planFigures(listPrice: number, plans: SalesPlan[], handoverMonth
     // The cash discount applies to cash plans only, so `price` is the list price here.
     const b = paymentBreakdown(price, p);
     const monthly = b.installmentsTotal > 0 ? Math.round(b.monthly) : null;
-    if (b.custom) return { name, cash: false, average: true, down: Math.round(b.down), ...none, monthly };
-    const rows = buildSchedule(price, planSteps({ ...p, steps: [] }, handoverMonth), 0, handoverMonth).rows;
+    if (b.custom) {
+      const later = (buildSchedule(price, p.steps ?? [], 0, 0).rows[0]?.monthOffset ?? 0) > 0;
+      return { name, cash: false, average: true, down: Math.round(b.down), ...(later && { later }), ...none, monthly };
+    }
+    const steps = planSteps({ ...p, steps: [] }, handoverMonth);
+    const rows = buildSchedule(price, steps, 0, handoverMonth).rows;
+    // The delivery payment alone in the last row takes the schedule's rounding there, as on the offer.
+    const last = rows.at(-1);
+    const deliveryLast = p.deliveryPaymentPct > 0 && last?.monthOffset === handoverMonth && steps.filter((s) => s.monthOffset === handoverMonth).length === 1;
     return {
       name,
       cash: false,
@@ -118,7 +127,7 @@ export function planFigures(listPrice: number, plans: SalesPlan[], handoverMonth
       installment: monthly === null ? null : Math.round(b.installment),
       frequency: monthly === null ? null : p.frequency,
       monthly,
-      delivery: handoverMonth > 0 ? Math.round(b.delivery) : 0,
+      delivery: handoverMonth <= 0 ? 0 : deliveryLast && last ? last.amount : Math.round(b.delivery),
     };
   });
 }
@@ -131,7 +140,7 @@ export type PlanLine = { label: string; value: number | null; quiet?: boolean };
 /** A plan's lines. «شهري» only for a payment really made every month; any other plan's monthly figure is «متوسط شهري». */
 export function planLines(p: ComparisonPlan): PlanLine[] {
   if (p.cash) return [{ label: "كاش", value: p.down }];
-  const lines: PlanLine[] = [p.down > 0 ? { label: "مقدم", value: p.down } : { label: "من غير مقدم", value: null }];
+  const lines: PlanLine[] = [p.down > 0 ? { label: p.later ? "أول دفعة" : "مقدم", value: p.down } : { label: "من غير مقدم", value: null }];
   const payment = p.installment !== null && p.frequency !== null;
   if (payment) lines.push({ label: EVERY[p.frequency!], value: p.installment });
   if (p.monthly !== null && p.frequency !== "MONTHLY") lines.push({ label: "متوسط شهري", value: p.monthly, quiet: payment });
@@ -160,6 +169,7 @@ const planOk = (p: unknown) =>
   bool(p.cash) &&
   bool(p.average) &&
   num(p.down) &&
+  (p.later === undefined || p.later === true) &&
   numOrNull(p.monthly) &&
   num(p.delivery) &&
   (p.installment === null ? p.frequency === null : num(p.installment) && frequency(p.frequency));

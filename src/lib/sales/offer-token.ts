@@ -4,3 +4,7 @@ import { randomBytes } from "node:crypto";
 export const newOfferToken = () => randomBytes(24).toString("base64url");
 
 export const isOfferToken = (s: string) => /^[A-Za-z0-9_-]{32}$/.test(s);
+
+/** A comparison's link /c/[token] uses the same kind of token: 24 random bytes, base64url. */
+export const newComparisonToken = newOfferToken;
+export const isComparisonToken = isOfferToken;

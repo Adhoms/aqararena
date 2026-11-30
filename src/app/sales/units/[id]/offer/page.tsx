@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { OfferForm } from "@/components/sales/offer-form";
 import { SalesShell } from "@/components/sales/sales-shell";
 import { planLabel, plansForType } from "@/lib/sales/budget";
+import { myClientOptions } from "@/lib/sales/client-service";
 import { loadSalesUnit, salesPlans } from "@/lib/sales/inventory";
 import { requireSales } from "@/lib/sales/session";
 
@@ -15,11 +16,13 @@ export const metadata: Metadata = { title: "عرض سعر جديد" };
 export default async function NewOfferPage({ params }: PageProps<"/sales/units/[id]/offer">) {
   const me = await requireSales();
   const { id } = await params;
-  const unit = /^[a-z0-9]{10,40}$/i.test(id) ? await loadSalesUnit({ id: me.id, role: me.role, developerId: me.developer.id }, id) : null;
+  const actor = { id: me.id, role: me.role, developerId: me.developer.id };
+  const unit = /^[a-z0-9]{10,40}$/i.test(id) ? await loadSalesUnit(actor, id) : null;
   if (!unit) notFound();
-  const [plansByProject, developer] = await Promise.all([
+  const [plansByProject, developer, { clients }] = await Promise.all([
     salesPlans(me.developer.id, [unit.project.id]),
     db.developer.findUniqueOrThrow({ where: { id: me.developer.id }, select: { offerValidityDays: true, agentDiscountPct: true, leadDiscountPct: true } }),
+    myClientOptions(actor),
   ]);
   const plans = plansForType(plansByProject.get(unit.project.id) ?? [], unit.typologyId);
   const mine = unit.state === "HELD" && unit.hold?.salesAccountId === me.id;
@@ -63,6 +66,7 @@ export default async function NewOfferPage({ params }: PageProps<"/sales/units/[
             role={me.role}
             price={unit.price}
             currency={unit.project.currency}
+            clients={clients}
           />
         </section>
       )}

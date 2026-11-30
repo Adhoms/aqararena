@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Prisma } from "@/generated/prisma/client";
-import { isActiveHoldClash, isBusy, pgCode } from "./hold-errors";
+import { isActiveHoldClash, isBusy, isClientPhoneClash, isDeadlock, pgCode } from "./hold-errors";
 
 // Errors shaped the way Prisma 7.10 builds them from @prisma/adapter-pg's DriverAdapterError
 // (node_modules/@prisma/client/runtime and @prisma/adapter-pg convertDriverError).
@@ -40,6 +40,15 @@ test("busy: a lock wait that timed out, a deadlock, or a transaction that ran ou
   assert.equal(isBusy({ code: "40P01", message: "deadlock", severity: "ERROR" }), true);
 });
 
+test("a deadlock (worth one retry) is told apart from a lock wait that timed out or a transaction out of time", () => {
+  assert.equal(isDeadlock(deadlock()), true);
+  assert.equal(isDeadlock(known("P2034")), true);
+  assert.equal(isDeadlock({ code: "40P01", message: "deadlock", severity: "ERROR" }), true);
+  assert.equal(isDeadlock(postgres("P2010", "55P03")), false);
+  assert.equal(isDeadlock(known("P2028")), false);
+  assert.equal(isDeadlock(new Error("boom")), false);
+});
+
 test("not busy: other failures are real errors", () => {
   assert.equal(isBusy(postgres("P2010", "42601")), false, "a syntax error");
   assert.equal(isBusy(unique({ index: "UnitHold_unitId_active_key" })), false);
@@ -61,4 +70,20 @@ test("another named unique index, or no unique violation at all, isn't a hold cl
   assert.equal(isActiveHoldClash(postgres("P2010", "23505")), false, "a raw query's unique violation isn't P2002");
   assert.equal(isActiveHoldClash(deadlock()), false);
   assert.equal(isActiveHoldClash({ code: "P2002" }), false, "not a Prisma error");
+});
+
+const clientUnique = (constraint?: { index: string } | { fields: string[] }, table = "Client") =>
+  known("P2002", { originalCode: "23505", originalMessage: "duplicate key", kind: "UniqueConstraintViolation", constraint, table });
+
+test("a second client with the same phone in one developer is told apart from other unique errors", () => {
+  assert.equal(isClientPhoneClash(clientUnique({ index: "Client_developerId_phoneKey_key" })), true);
+  // Named by fields only, as @prisma/adapter-pg reads them from Postgres's detail: Key ("developerId", "phoneKey")=(…).
+  assert.equal(isClientPhoneClash(clientUnique({ fields: ['"developerId"', '"phoneKey"'] })), true);
+  assert.equal(isClientPhoneClash(clientUnique({ fields: ["developerId", "phoneKey"] })), true, "unquoted, should a version drop the quotes");
+  assert.equal(isClientPhoneClash(clientUnique({ fields: ['"id"'] })), false);
+  assert.equal(isClientPhoneClash(clientUnique(undefined)), true, "unnamed, on the Client table");
+  assert.equal(isClientPhoneClash(clientUnique({ index: "SalesOffer_token_key" }, "SalesOffer")), false);
+  assert.equal(isClientPhoneClash(unique({ index: "UnitHold_unitId_active_key" })), false);
+  assert.equal(isClientPhoneClash(known("P2003")), false);
+  assert.equal(isClientPhoneClash(new Error("boom")), false);
 });

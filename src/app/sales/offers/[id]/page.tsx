@@ -9,6 +9,7 @@ import { OfferStateBadge } from "@/components/sales/offer-state-badge";
 import { SalesShell } from "@/components/sales/sales-shell";
 import { SharePanel } from "@/components/sales/share-panel";
 import { DAYS_NOUN, countAr, fill, formatDateAr, formatDateTimeAr } from "@/lib/format";
+import { canSeeClient } from "@/lib/sales/clients";
 import { OFFER_COPY } from "@/lib/sales/offer-copy";
 import { offerFileName, offerUrl, pdfAvailable } from "@/lib/sales/offer-pdf";
 import { loadOffer } from "@/lib/sales/offer-service";
@@ -26,7 +27,8 @@ const pct = (n: number) => <bdi dir="ltr">{Number(n.toFixed(2))}%</bdi>;
 export default async function SalesOfferPage({ params }: PageProps<"/sales/offers/[id]">) {
   const me = await requireSales();
   const { id } = await params;
-  const offer = /^[a-z0-9]{10,40}$/i.test(id) ? await loadOffer({ id: me.id, role: me.role, developerId: me.developer.id }, id) : null;
+  const actor = { id: me.id, role: me.role, developerId: me.developer.id };
+  const offer = /^[a-z0-9]{10,40}$/i.test(id) ? await loadOffer(actor, id) : null;
   if (!offer || !offer.snap) notFound();
   const snap = offer.snap;
   const mine = offer.salesAccountId === me.id;
@@ -35,7 +37,16 @@ export default async function SalesOfferPage({ params }: PageProps<"/sales/offer
   const project = offer.language === "ar" ? snap.project.nameAr : snap.project.nameEn;
 
   const facts: [string, ReactNode][] = [
-    ["العميل", <bdi key="client">{offer.clientName}</bdi>],
+    [
+      "العميل",
+      offer.client && canSeeClient(actor, offer.client) ? (
+        <Link key="client" href={`/sales/clients/${offer.client.id}`}>
+          <bdi>{offer.clientName}</bdi>
+        </Link>
+      ) : (
+        <bdi key="client">{offer.clientName}</bdi>
+      ),
+    ],
     ["موبايل العميل", offer.clientPhone && <bdi dir="ltr">{offer.clientPhone}</bdi>],
     ["إيميل العميل", offer.clientEmail && <bdi dir="ltr" className="break-all">{offer.clientEmail}</bdi>],
     ["السيلز", mine ? null : offer.salesAccount.nameAr],

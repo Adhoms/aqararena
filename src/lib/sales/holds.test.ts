@@ -7,6 +7,7 @@ import {
   effectiveHoldHours,
   holdExpiry,
   isHoldLive,
+  noteBesideClient,
   readHoldHours,
   salesState,
   type HoldActor,
@@ -94,4 +95,11 @@ test("hold hours from a form: whole hours from 1 to 168", () => {
   const optional = form({ h: "" });
   assert.equal(readHoldHours(optional, "h"), null);
   assert.equal(optional.ok, true);
+});
+
+test("a hold's note shows beside its client's name unless it only repeats it", () => {
+  assert.equal(noteBesideClient("أحمد علي", "هيدفع الخميس"), "هيدفع الخميس");
+  assert.equal(noteBesideClient("أحمد علي", " أحمد علي "), null);
+  assert.equal(noteBesideClient("أحمد علي", null), null);
+  assert.equal(noteBesideClient("أحمد علي", "  "), null);
 });

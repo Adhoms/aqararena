@@ -18,7 +18,7 @@ const INPUT = "admin-input min-h-11 text-base sm:min-h-10 sm:text-sm";
 export default async function SalesMePage() {
   const me = await requireSales();
   const actor = { id: me.id, role: me.role, developerId: me.developer.id };
-  const [counts, recent] = await Promise.all([offerCounts(actor), myOffers(actor, new Date(), 5)]);
+  const [counts, { offers: recent }] = await Promise.all([offerCounts(actor), myOffers(actor, new Date(), 5)]);
   return (
     <SalesShell me={me} title="ملفي">
       {/* Only offers that went out count (at once or approved, even if cancelled later); not requests rejected while pending. */}

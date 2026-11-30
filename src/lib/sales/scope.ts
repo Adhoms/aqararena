@@ -24,6 +24,11 @@ export function salesOfferWhere(developerId: string): Prisma.SalesOfferWhereInpu
   return { developerId, salesAccount: { developerId } };
 }
 
+/** Offers `me` may open: an agent their own, a team lead the team's. */
+export function openOfferWhere(me: ScopeActor): Prisma.SalesOfferWhereInput {
+  return me.role === "LEAD" ? salesOfferWhere(me.developerId) : { ...salesOfferWhere(me.developerId), salesAccountId: me.id };
+}
+
 /** What decides whether a hold still belongs in Sales. */
 export type HoldScopeFacts = {
   /** The developer of the salesperson who holds the unit. */
@@ -43,3 +48,45 @@ export const holdInSales = (h: HoldScopeFacts) => h.holderDeveloperId === h.unit
  */
 export const projectLeavesSales = (before: { developer: string; published: boolean }, after: { developer: string; published?: boolean }) =>
   after.developer !== before.developer || (after.published ?? before.published) === false;
+
+/** The signed-in salesperson, as the scope rules need them (the same shape as HoldActor and OfferActor). */
+export type ScopeActor = { id: string; role: "AGENT" | "LEAD"; developerId: string };
+
+/**
+ * Clients `me` may read or change (spec section 3): an agent their own, a team lead every client of the
+ * team. Always one developer's, owned by one of its own salespeople: nothing crosses developers.
+ */
+export function salesClientWhere(me: ScopeActor): Prisma.ClientWhereInput {
+  const team: Prisma.ClientWhereInput = { developerId: me.developerId, owner: { developerId: me.developerId } };
+  return me.role === "LEAD" ? team : { ...team, ownerId: me.id };
+}
+
+/**
+ * Every client of `me`'s team, whoever owns it, agent or lead. Only for the one-client-per-phone check (a
+ * phone typed for a new client is looked up across the team, to say whose client it is); lists, pages and
+ * actions use salesClientWhere.
+ */
+export function teamClientWhere(me: ScopeActor): Prisma.ClientWhereInput {
+  return { developerId: me.developerId, owner: { developerId: me.developerId } };
+}
+
+/** Comparisons `me` may open in Sales: an agent their own, a team lead the team's. */
+export function salesComparisonWhere(me: ScopeActor): Prisma.ComparisonWhereInput {
+  const team: Prisma.ComparisonWhereInput = { developerId: me.developerId, salesAccount: { developerId: me.developerId } };
+  return me.role === "LEAD" ? team : { ...team, salesAccountId: me.id };
+}
+
+/** Holds made by the salespeople of `me`'s developer, live or not (the team page's figures). */
+export function teamHoldWhere(me: ScopeActor): Prisma.UnitHoldWhereInput {
+  return { salesAccount: { developerId: me.developerId } };
+}
+
+/** Every salesperson of `me`'s developer, active or not (the erasure never matches a client by one of their emails). */
+export function teamAccountWhere(me: ScopeActor): Prisma.SalesAccountWhereInput {
+  return { developerId: me.developerId };
+}
+
+/** Who a team lead (`me`) may hand a client to: an active salesperson of the same developer. */
+export function transferTargetWhere(me: ScopeActor): Prisma.SalesAccountWhereInput {
+  return { ...teamAccountWhere(me), status: "ACTIVE" };
+}

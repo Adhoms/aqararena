@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import ar from "@/app/[lang]/dictionaries/ar.json";
 import { Panel } from "@/components/admin/fields";
 import { PaymentCalculator } from "@/components/project/payment-calculator";
+import { CompareToggle } from "@/components/sales/compare-tray";
 import { HoldPanel } from "@/components/sales/hold-panel";
 import { MarkedPlan } from "@/components/sales/marked-plan";
 import { Money } from "@/components/sales/money";
@@ -12,6 +13,7 @@ import { SalesShell } from "@/components/sales/sales-shell";
 import { StateBadge } from "@/components/sales/state-badge";
 import { formatNumber } from "@/lib/format";
 import { planLabel, plansForType } from "@/lib/sales/budget";
+import { myClientOptions } from "@/lib/sales/client-service";
 import { loadSalesUnit, salesPlans } from "@/lib/sales/inventory";
 import { finishingLabel, floorLabel, orientationLabel, subTypeSingular, viewLabel } from "@/lib/sales/labels";
 import { requireSales } from "@/lib/sales/session";
@@ -35,9 +37,11 @@ const isPdf = (url: string) => /\.pdf(\?|$)/i.test(url);
 export default async function SalesUnitPage({ params }: PageProps<"/sales/units/[id]">) {
   const me = await requireSales();
   const { id } = await params;
-  const unit = /^[a-z0-9]{10,40}$/i.test(id) ? await loadSalesUnit({ id: me.id, role: me.role, developerId: me.developer.id }, id) : null;
+  const actor = { id: me.id, role: me.role, developerId: me.developer.id };
+  const unit = /^[a-z0-9]{10,40}$/i.test(id) ? await loadSalesUnit(actor, id) : null;
   if (!unit) notFound();
-  const plans = plansForType((await salesPlans(me.developer.id, [unit.project.id])).get(unit.project.id) ?? [], unit.typologyId);
+  const [plansByProject, { clients, more: moreClients }] = await Promise.all([salesPlans(me.developer.id, [unit.project.id]), myClientOptions(actor)]);
+  const plans = plansForType(plansByProject.get(unit.project.id) ?? [], unit.typologyId);
   const t = unit.type;
   const facts: [string, ReactNode][] = [
     [
@@ -83,15 +87,15 @@ export default async function SalesUnitPage({ params }: PageProps<"/sales/units/
       <div className="flex flex-col gap-6 lg:flex-row">
         <div className="lg:order-last lg:w-80 lg:shrink-0">
           <div className="lg:sticky lg:top-20">
-            <HoldPanel me={me} unitId={unit.id} state={unit.state} hold={unit.hold} hours={unit.project.holdHours} />
+            <HoldPanel me={me} unitId={unit.id} state={unit.state} hold={unit.hold} hours={unit.project.holdHours} clients={clients} moreClients={moreClients} />
           </div>
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <section aria-labelledby="details-title" className="admin-panel flex flex-col gap-5">
+          <section aria-labelledby={`details-title-${unit.id}`} className="admin-panel flex flex-col gap-5">
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
               <div className="flex flex-col gap-0.5">
-                <h2 id="details-title" className="font-display text-xl">
+                <h2 id={`details-title-${unit.id}`} className="font-display text-xl">
                   تفاصيل الوحدة
                 </h2>
                 <p className="m-0 text-sm text-muted">
@@ -124,11 +128,7 @@ export default async function SalesUnitPage({ params }: PageProps<"/sales/units/
                   {unit.state === "HELD" ? "مينفعش عرض سعر وهي محجوزة لزميل" : "مينفعش عرض سعر على وحدة مش متاحة"}
                 </span>
               )}
-              {/* Not built yet: plain text styled as a muted button, so it can't be focused or pressed. */}
-              <span className="inline-flex min-h-11 cursor-not-allowed items-center gap-2 rounded-full border border-dashed border-line-strong px-4 text-sm text-muted select-none sm:min-h-9">
-                إضافة للمقارنة
-                <span className="admin-badge">قريبًا</span>
-              </span>
+              <CompareToggle owner={me.id} unitId={unit.id} label={unit.label} canAdd={unit.state === "AVAILABLE" || unit.state === "HELD"} />
               <a
                 href={`/ar/projects/${unit.project.slug}`}
                 target="_blank"

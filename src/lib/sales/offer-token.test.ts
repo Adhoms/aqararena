@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isOfferToken, newOfferToken } from "./offer-token";
+import { isComparisonToken, isOfferToken, newComparisonToken, newOfferToken } from "./offer-token";
 
 test("a token is 24 random bytes in base64url: 32 characters, never the same", () => {
   const tokens = Array.from({ length: 200 }, newOfferToken);
@@ -14,4 +14,11 @@ test("a token is 24 random bytes in base64url: 32 characters, never the same", (
 
 test("anything else is not a token", () => {
   for (const bad of ["", "short", "a".repeat(31), "a".repeat(33), `${"a".repeat(31)}=`, `${"a".repeat(31)}/`]) assert.equal(isOfferToken(bad), false, bad);
+});
+
+test("a comparison's link uses the same kind of token", () => {
+  const t = newComparisonToken();
+  assert.equal(isComparisonToken(t), true);
+  assert.equal(Buffer.from(t, "base64url").length, 24);
+  assert.equal(isComparisonToken("short"), false);
 });

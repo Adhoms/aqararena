@@ -1,5 +1,4 @@
 import "server-only";
-import { del } from "@vercel/blob";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { FEDDAN_M2 } from "@/lib/admin/readers";
@@ -15,9 +14,14 @@ import {
   planSteps,
   type SchedulePlan,
 } from "@/lib/catalog/schedule";
-import { isBusy, pgCode } from "./hold-errors";
+import { logActivity } from "./activity-log";
+import { lockClient } from "./client-lock";
+import { phoneTakenMessage, pickClient } from "./client-service";
+import { DELETED_CLIENT_NAME, type ClientChoice } from "./clients";
+import { isBusy, isClientPhoneClash, isDeadlock, pgCode } from "./hold-errors";
 import { BUSY, limitLockWait, lockUnit, releaseExpired, salesHoldWhere, TX_OPTIONS } from "./hold-service";
 import { unitLabel } from "./labels";
+import { deleteOfferPdfs } from "./offer-blob";
 import { asSnapshot, SNAPSHOT_VERSION, type OfferSnapshot } from "./offer-snapshot";
 import { isOfferToken, newOfferToken } from "./offer-token";
 import {
@@ -35,9 +39,10 @@ import {
   type OfferActor,
   type OfferLanguage,
   type OfferState,
+  type OfferStatusValue,
   type UnitNow,
 } from "./offers";
-import { salesOfferWhere, salesUnitWhere } from "./scope";
+import { openOfferWhere, salesClientWhere, salesOfferWhere, salesUnitWhere } from "./scope";
 
 // Price offers (spec sections 4, 5 and 7). Creating and approving one run in a transaction that locks
 // the unit row first, like holds (hold-service.ts): a sale or a hold changing the unit at the same
@@ -191,14 +196,13 @@ type OfferUnit = Prisma.UnitGetPayload<{ select: typeof unitForOffer }>;
 export type OfferInput = {
   unitId: string;
   planId: string;
-  clientName: string;
-  clientPhone: string | null;
-  clientEmail: string | null;
+  /** One of the salesperson's clients, or a new one typed in the form (client-service.ts pickClient). */
+  client: ClientChoice;
   language: OfferLanguage;
   validityDays: number;
   discountPct: number;
 };
-type SnapshotInput = Pick<OfferInput, "clientName" | "clientPhone" | "validityDays" | "discountPct">;
+type SnapshotInput = { clientName: string; clientPhone: string | null; validityDays: number; discountPct: number };
 
 /** Every figure and text the offer prints, as of `now` (its issue: creation, or a team lead's approval). */
 function buildSnapshot(unit: OfferUnit, plan: PlanRow, salesperson: OfferSnapshot["salesperson"], input: SnapshotInput, now: Date): OfferSnapshot {
@@ -330,6 +334,10 @@ export async function createOffer(me: OfferActor, input: OfferInput, { client = 
       if (!plan) return { ok: false, message: PLAN_GONE };
       const decision = discountDecision(me.role, input.discountPct, limitsOf(unit.typology.project.developer));
       if (!decision.ok) return decision;
+      // The client last, after the unit, account and plan locks (client-service.ts pickClient).
+      const picked = await pickClient(tx, me, input.client);
+      if (!picked.ok) return picked;
+      const forClient = picked.client;
       const offer = await tx.salesOffer.create({
         data: {
           token: newOfferToken(),
@@ -337,24 +345,44 @@ export async function createOffer(me: OfferActor, input: OfferInput, { client = 
           salesAccountId: me.id,
           unitId: unit.id,
           paymentPlanId: plan.id,
-          clientName: input.clientName,
-          clientPhone: input.clientPhone,
-          clientEmail: input.clientEmail,
+          clientId: forClient.id,
+          clientName: forClient.name,
+          clientPhone: forClient.phone,
+          clientEmail: forClient.email,
           language: input.language,
           currency: unit.typology.project.currency,
           issuedAt: now,
           validUntil: offerValidUntil(now, input.validityDays),
-          snapshot: buildSnapshot(unit, plan, salesperson, input, now) as unknown as Prisma.InputJsonValue,
+          snapshot: buildSnapshot(
+            unit,
+            plan,
+            salesperson,
+            { clientName: forClient.name, clientPhone: forClient.phone, validityDays: input.validityDays, discountPct: input.discountPct },
+            now,
+          ) as unknown as Prisma.InputJsonValue,
           discountPct: input.discountPct,
           status: decision.status,
           wasIssued: decision.status === "ISSUED",
         },
         select: { id: true },
       });
+      await logActivity(tx, me.developerId, [
+        {
+          clientId: forClient.id,
+          salesAccountId: me.id,
+          refId: offer.id,
+          event: { type: decision.status === "ISSUED" ? "OFFER_ISSUED" : "OFFER_PENDING", unit: unitLabel(unit), project: unit.typology.project.nameAr },
+        },
+      ]);
       return { ok: true, id: offer.id, status: decision.status };
     }, TX_OPTIONS);
   } catch (e) {
     if (isBusy(e)) return { ok: false, message: BUSY.message };
+    // The same phone was saved for a client a moment ago (the partial unique index): say whose.
+    if (isClientPhoneClash(e)) {
+      const key = "new" in input.client ? input.client.new.phoneKey : null;
+      return { ok: false, message: (await phoneTakenMessage(me, key)) ?? "الرقم ده لسه اتسجّل لعميل، جرّب تاني" };
+    }
     if (isMissingReference(e)) return { ok: false, message: PLAN_GONE };
     throw e;
   }
@@ -372,7 +400,7 @@ export async function approveOffer(lead: OfferActor, offerId: string, { client =
       await limitLockWait(tx);
       const offer = await tx.salesOffer.findFirst({
         where: { id: offerId, ...salesOfferWhere(lead.developerId) },
-        select: { id: true, status: true, salesAccountId: true, developerId: true, unitId: true, paymentPlanId: true, discountPct: true, clientName: true, clientPhone: true, snapshot: true },
+        select: { id: true, status: true, salesAccountId: true, developerId: true, unitId: true, paymentPlanId: true, discountPct: true, clientId: true, clientName: true, clientPhone: true, snapshot: true },
       });
       if (!offer) return GONE;
       if (!canDecideOffer(lead, offer)) return { ok: false, message: "العرض ده مش مستني موافقة" };
@@ -413,6 +441,9 @@ export async function approveOffer(lead: OfferActor, offerId: string, { client =
           snapshot: buildSnapshot(unit, plan, salesperson, input, now) as unknown as Prisma.InputJsonValue,
         },
       });
+      if (count && offer.clientId) {
+        await logActivity(tx, lead.developerId, [{ clientId: offer.clientId, salesAccountId: lead.id, refId: offer.id, event: { type: "OFFER_APPROVED", unit: snap.unit.label, project: snap.project.nameAr } }]);
+      }
       return count ? { ok: true, message: "اتوافق ✓ والعرض بقى ساري" } : DECIDED;
     }, TX_OPTIONS);
   } catch (e) {
@@ -422,34 +453,54 @@ export async function approveOffer(lead: OfferActor, offerId: string, { client =
   }
 }
 
+/** What cancelling needs to know about an offer, read scoped by the actor's developer. */
+type CancelFacts = { id: string; salesAccountId: string; developerId: string; status: OfferStatusValue; clientId: string | null; snapshot: Prisma.JsonValue };
+
+/**
+ * The cancel's transaction body (phase 3), shared by cancelOffer and the client erasure (client-erasure.ts).
+ * Conditioned on the status read, so a parallel approval is never undone silently. An offer that never
+ * went out gets a new token, so its link never opens. The row is locked first, so a PDF stored at the
+ * same moment is either seen here or not stored at all (offerPdf stores only on an issued offer); its
+ * address is cleared and handed back, for the caller to delete after the commit (offer-blob.ts deleteOfferPdfs).
+ * `log: false` writes no client line (the erasure deletes the client's file anyway).
+ */
+export async function cancelOfferTx(tx: Tx, actor: OfferActor, offer: CancelFacts, now: Date, { log = true } = {}): Promise<{ count: number; oldPdf: string | null }> {
+  const pending = offer.status === "PENDING_APPROVAL";
+  const [row] = await tx.$queryRaw<{ pdfUrl: string | null }[]>`SELECT "pdfUrl" FROM "SalesOffer" WHERE "id" = ${offer.id} FOR UPDATE`;
+  const { count } = await tx.salesOffer.updateMany({
+    where: { id: offer.id, ...salesOfferWhere(actor.developerId), status: offer.status },
+    data: { status: "CANCELLED", cancelledById: actor.id, cancelledAt: now, pdfUrl: null, ...(pending && { token: newOfferToken() }) },
+  });
+  const snap = asSnapshot(offer.snapshot);
+  if (log && count && offer.clientId && snap) {
+    // A team lead turning down a colleague's request rejects it; anything else cancels.
+    const type = pending && offer.salesAccountId !== actor.id ? "OFFER_REJECTED" : "OFFER_CANCELLED";
+    await logActivity(tx, actor.developerId, [{ clientId: offer.clientId, salesAccountId: actor.id, refId: offer.id, event: { type, unit: snap.unit.label, project: snap.project.nameAr } }]);
+  }
+  return { count, oldPdf: count ? (row?.pdfUrl ?? null) : null };
+}
+
 /** Cancels an offer (its salesperson or a team lead), or rejects one waiting for approval (a team lead). */
 export async function cancelOffer(actor: OfferActor, offerId: string, now = new Date()): Promise<ActionResult> {
-  const offer = await db.salesOffer.findFirst({ where: { id: offerId, ...salesOfferWhere(actor.developerId) }, select: { salesAccountId: true, developerId: true, status: true } });
+  const offer = await db.salesOffer.findFirst({
+    where: { id: offerId, ...salesOfferWhere(actor.developerId) },
+    select: { id: true, salesAccountId: true, developerId: true, status: true, clientId: true, snapshot: true },
+  });
   if (!offer || !canSeeOffer(actor, offer)) return GONE;
   if (!canCancelOffer(actor, offer)) return { ok: false, message: "العرض ده متلغي بالفعل" };
-  // An offer that never went out gets a new token as it ends, so its link never opens for anyone.
-  // Each branch is conditioned on the status read, so a parallel approval is never undone silently.
-  // The clean PDF goes with it: the row is locked so a PDF stored at the same moment is either seen
-  // here and deleted, or not stored at all (offerPdf stores only on an issued offer).
   const pending = offer.status === "PENDING_APPROVAL";
-  let count = 0;
-  let oldPdf: string | null = null;
+  let result: { count: number; oldPdf: string | null };
   try {
-    ({ count, oldPdf } = await db.$transaction(async (tx) => {
+    result = await db.$transaction(async (tx) => {
       await limitLockWait(tx);
-      const [row] = await tx.$queryRaw<{ pdfUrl: string | null }[]>`SELECT "pdfUrl" FROM "SalesOffer" WHERE "id" = ${offerId} FOR UPDATE`;
-      const { count } = await tx.salesOffer.updateMany({
-        where: { id: offerId, ...salesOfferWhere(actor.developerId), status: offer.status },
-        data: { status: "CANCELLED", cancelledById: actor.id, cancelledAt: now, pdfUrl: null, ...(pending && { token: newOfferToken() }) },
-      });
-      return { count, oldPdf: row?.pdfUrl ?? null };
-    }, TX_OPTIONS));
+      return cancelOfferTx(tx, actor, offer, now);
+    }, TX_OPTIONS);
   } catch (e) {
     if (isBusy(e)) return { ok: false, message: BUSY.message };
     throw e;
   }
-  if (!count) return pending ? DECIDED : { ok: false, message: "العرض ده متلغي بالفعل" };
-  if (oldPdf && process.env.BLOB_READ_WRITE_TOKEN) await del(oldPdf).catch(() => undefined);
+  if (!result.count) return pending ? DECIDED : { ok: false, message: "العرض ده متلغي بالفعل" };
+  await deleteOfferPdfs([result.oldPdf]);
   return { ok: true, message: pending && offer.salesAccountId !== actor.id ? "اترفض ✓" : "اتلغى ✓" };
 }
 
@@ -459,20 +510,52 @@ export type ShareChannel = (typeof SHARE_CHANNELS)[number];
 /**
  * Notes that the salesperson shared their issued offer this way (once per channel). Ignored unless the
  * offer may be sent now (canShareOfferNow: theirs, issued, valid or only re-priced), or for any other channel.
+ * A row someone else is changing makes it throw (isBusy): the share itself has happened, so the caller logs it.
  */
-export async function recordShare(me: OfferActor, offerId: string, channel: ShareChannel, now = new Date()): Promise<void> {
+export async function recordShare(me: OfferActor, offerId: string, channel: ShareChannel, { now = new Date(), email }: { now?: Date; email?: string } = {}): Promise<void> {
   if (!(SHARE_CHANNELS as readonly string[]).includes(channel)) return;
   const offer = await db.salesOffer.findFirst({
     where: { id: offerId, ...salesOfferWhere(me.developerId) },
-    select: { id: true, salesAccountId: true, developerId: true, status: true, validUntil: true, unitId: true, snapshot: true },
+    select: { id: true, salesAccountId: true, developerId: true, status: true, validUntil: true, unitId: true, clientId: true, snapshot: true },
   });
   if (!offer) return;
-  const [{ state }] = await withStates(me.developerId, [offer], now);
+  const [{ state, snap }] = await withStates(me.developerId, [offer], now);
   if (!canShareOfferNow(me, offer, state)) return;
-  await db.$executeRaw`
-    UPDATE "SalesOffer" SET "sentVia" = array_append("sentVia", ${channel}::"OfferChannel"), "updatedAt" = now()
-    WHERE "id" = ${offer.id} AND "salesAccountId" = ${me.id} AND "developerId" = ${me.developerId}
-      AND "status" = 'ISSUED' AND NOT (${channel}::"OfferChannel" = ANY("sentVia"))`;
+  // The offer lists each channel once (sentVia); the client's file gets a line for every share (decision 4).
+  const record = async (tx: Tx) => {
+    await limitLockWait(tx);
+    await tx.$executeRaw`
+      UPDATE "SalesOffer" SET "sentVia" = array_append("sentVia", ${channel}::"OfferChannel"), "updatedAt" = now()
+      WHERE "id" = ${offer.id} AND "salesAccountId" = ${me.id} AND "developerId" = ${me.developerId}
+        AND "status" = 'ISSUED' AND NOT (${channel}::"OfferChannel" = ANY("sentVia"))`;
+    if (email) {
+      // The address it was emailed to, on the offer only (a client's email can match other offers when the
+      // client is erased, so only a typed one counts), on the same conditions: never back onto an offer whose client was
+      // erased meanwhile (erasing cancels it and renames it).
+      await tx.salesOffer.updateMany({
+        where: { id: offer.id, salesAccountId: me.id, developerId: me.developerId, status: "ISSUED", clientName: { not: DELETED_CLIENT_NAME } },
+        data: { clientEmail: email },
+      });
+    }
+    // Only while the client is still the salesperson's to follow (read under its lock): one handed to a
+    // colleague gets no line from them.
+    const client =
+      offer.clientId && snap && (await lockClient(tx, me.developerId, offer.clientId, "KEY SHARE"))
+        ? await tx.client.findFirst({ where: { id: offer.clientId, ...salesClientWhere(me) }, select: { id: true } })
+        : null;
+    if (client && snap) {
+      await logActivity(tx, me.developerId, [{ clientId: client.id, salesAccountId: me.id, refId: offer.id, event: { type: "OFFER_SHARED", channel, unit: snap.unit.label, project: snap.project.nameAr } }]);
+    }
+  };
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await db.$transaction(record, TX_OPTIONS);
+      return;
+    } catch (e) {
+      // A team lead deleting the client at this very moment: once more, then it is the caller's (offer-actions.ts).
+      if (attempt > 1 || !isDeadlock(e)) throw e;
+    }
+  }
 }
 
 const listSelect = {
@@ -527,17 +610,41 @@ export async function withStates<T extends Pick<ListRow, "status" | "validUntil"
   });
 }
 
-/** The salesperson's latest offers, newest first. */
-export async function myOffers(me: OfferActor, now = new Date(), take = 100): Promise<OfferRow[]> {
-  const rows = await db.salesOffer.findMany({ where: { salesAccountId: me.id, ...salesOfferWhere(me.developerId) }, orderBy: { createdAt: "desc" }, take, select: listSelect });
-  return (await withStates(me.developerId, rows, now)).map(withLink);
+/** How many offers a list shows; `total` says how many there are. */
+export const OFFER_LIST_LIMIT = 100;
+export type OfferPage = { offers: OfferRow[]; total: number };
+
+/** The first `take` offers of `where`, and how many there are (counted only when the list is cut). */
+async function offerPage(developerId: string, where: Prisma.SalesOfferWhereInput, order: "asc" | "desc", now: Date, take: number): Promise<OfferPage> {
+  const rows = await db.salesOffer.findMany({ where, orderBy: [{ createdAt: order }, { id: order }], take, select: listSelect });
+  const total = rows.length < take ? rows.length : await db.salesOffer.count({ where });
+  return { offers: (await withStates(developerId, rows, now)).map(withLink), total: Math.max(total, rows.length) };
 }
 
-/** For a team lead: the team's offers waiting for approval, oldest first. */
-export async function pendingApprovals(lead: OfferActor, now = new Date()): Promise<OfferRow[]> {
-  if (lead.role !== "LEAD") return [];
-  const rows = await db.salesOffer.findMany({ where: { ...salesOfferWhere(lead.developerId), status: "PENDING_APPROVAL" }, orderBy: { createdAt: "asc" }, take: 100, select: listSelect });
-  return (await withStates(lead.developerId, rows, now)).map(withLink);
+/** The salesperson's latest offers, newest first. */
+export function myOffers(me: OfferActor, now = new Date(), take = OFFER_LIST_LIMIT): Promise<OfferPage> {
+  return offerPage(me.developerId, { salesAccountId: me.id, ...salesOfferWhere(me.developerId) }, "desc", now, take);
+}
+
+/** For a team lead: the team's offers waiting for approval, oldest first. Nothing for an agent. */
+export async function pendingApprovals(lead: OfferActor, now = new Date(), take = OFFER_LIST_LIMIT): Promise<OfferPage> {
+  if (lead.role !== "LEAD") return { offers: [], total: 0 };
+  return offerPage(lead.developerId, { ...salesOfferWhere(lead.developerId), status: "PENDING_APPROVAL" }, "asc", now, take);
+}
+
+/** How many of a client's offers their file shows, newest first; `more` says the list is cut. */
+export const CLIENT_OFFERS_LIMIT = 100;
+
+/** A client's offers with their state now: an agent sees their own offers on the client, a team lead all of them. */
+export async function clientOffers(me: OfferActor, clientId: string, now = new Date()): Promise<{ offers: OfferRow[]; more: boolean }> {
+  const rows = await db.salesOffer.findMany({
+    where: { clientId, ...openOfferWhere(me) },
+    orderBy: { createdAt: "desc" },
+    take: CLIENT_OFFERS_LIMIT + 1,
+    select: listSelect,
+  });
+  const shown = rows.slice(0, CLIENT_OFFERS_LIMIT);
+  return { offers: (await withStates(me.developerId, shown, now)).map(withLink), more: rows.length > shown.length };
 }
 
 /**
@@ -557,7 +664,7 @@ export async function offerCounts(me: OfferActor, now = new Date()) {
 export async function loadOffer(me: OfferActor, offerId: string, now = new Date()) {
   const row = await db.salesOffer.findFirst({
     where: { id: offerId, ...salesOfferWhere(me.developerId) },
-    select: { ...listSelect, clientPhone: true, clientEmail: true, language: true, currency: true, pdfUrl: true, approvedAt: true, approvedBy: { select: { nameAr: true } }, cancelledAt: true, cancelledBy: { select: { nameAr: true } } },
+    select: { ...listSelect, clientPhone: true, clientEmail: true, language: true, currency: true, pdfUrl: true, approvedAt: true, approvedBy: { select: { nameAr: true } }, cancelledAt: true, cancelledBy: { select: { nameAr: true } }, client: { select: { id: true, name: true, ownerId: true, developerId: true } } },
   });
   if (!row || !canSeeOffer(me, row)) return null;
   const [withState] = await withStates(me.developerId, [row], now);

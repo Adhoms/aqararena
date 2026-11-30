@@ -5,7 +5,11 @@ export type Section = { heading: string; paragraphs?: string[]; bullets?: string
 export type InfoPage = { title: string; description: string; intro: string; sections: Section[] };
 type Pages = Record<"about" | "privacy" | "terms", Record<"ar" | "en", InfoPage>>;
 
-export const PAGES_UPDATED = "2026-11-06";
+// LEGAL REVIEW before launch (spec sections 9 and 12): the AqarArena Sales client-data clauses (privacy
+// section 8, terms section 5, in both languages) are a draft by the team, not yet read by a lawyer.
+// What they say about deletion is what src/lib/sales/client-erasure.ts does (and, for a whole developer,
+// deleteDeveloper in src/app/admin/actions.ts): change them together.
+export const PAGES_UPDATED = "2026-11-30";
 
 export const PAGES: Pages = {
   about: {
@@ -149,7 +153,21 @@ export const PAGES: Pages = {
           paragraphs: ["الموقع موجّه للبالغين، ومش بنجمع بيانات عن قصد من أي حد أقل من 18 سنة."],
         },
         {
-          heading: "8. التعديلات وطرق التواصل",
+          heading: "8. بيانات العملاء في AqarArena Sales",
+          paragraphs: [
+            "AqarArena Sales أداة بنقدّمها لفرق مبيعات المطورين. لما سيلز يسجّل عميل، بنحفظ اسمه، وموبايله وإيميله لو اتكتبوا، ومرحلته مع السيلز، ومواعيد المتابعة، والملاحظات، والعروض والحجوزات والمقارنات اللي اتعملتله، وسجل باللي حصل معاه.",
+            "البيانات دي ملك المطور، وAqarArena بتخزّنها بالنيابة عنه بس. بيشوفها السيلز اللي العميل مسجّل عنده وقادة فريق نفس المطور، والسيلز اللي عمل للعميل عرض أو حجز بيفضل شايف العرض أو الحجز ده حتى لو العميل اتنقل لزميل. ولو زميل في نفس الفريق سجّل نفس الرقم، بيعرف العميل مسجّل عند مين بس. محدش من فريق مطور تاني يقدر يشوفها. صفحة عرض السعر وملف الـ PDF بتاعه فيهم اسم العميل، وبيفتحهم أي حد معاه الرابط.",
+            "ملفات الـ PDF بتاعة العروض بتتخزّن عند مزوّد الاستضافة (Vercel)، والعرض اللي السيلز بيبعته بالإيميل بيتبعت عن طريق مزوّد الإيميل (Resend)، والملف مرفق بيه لو موجود.",
+            "مش بنشارك بيانات العملاء مع أي مطور تاني، ومش بنبيعها، ومش بنستخدمها في أي حاجة غير تشغيل الأداة للمطور ده.",
+            "بنمسح بيانات العميل لو المطور طلب (قائد الفريق يقدر يمسح العميل من الأداة). المسح بيشيل ملف العميل كله، واسمه ورقمه وإيميله من كل عروض الأسعار والحجوزات المربوطة بملفه، ومن العروض القديمة اللي اتعملت قبل ملفات العملاء بنفس رقمه، أو بنفس إيميله لو مش عليها رقم مختلف عن رقمه أو رقم عميل تاني والإيميل مش بتاع حد من فريق المبيعات: العروض دي بتتلغي وبتبقى باسم «عميل محذوف»، وملفات الـ PDF المتخزّنة بتاعتها بتتمسح.",
+            "المسح مش بيوصل لاسم السيلز كتبه بإيده كملاحظة على حجز مش مربوط بملف العميل (زي الحجوزات القديمة قبل ملفات العملاء)، ولا للعروض القديمة اللي مش عليها رقمه ولا إيميله أو اللي عليها إيميله مع رقم حد تاني، ولا للرسايل والإيميلات والملفات اللي اتبعتت للعميل قبل كده أو اتنزّلت أو صدّرها المطور: دي عند أصحابها، ومش في إيدينا نمسحها.",
+            "لما حساب المطور يتقفل ويتمسح من AqarArena، بنمسح كل عملائه وملفاتهم وعروضهم، ومعاها ملفات الـ PDF بتاعتها، وحجوزاتهم ومقارناتهم.",
+            "لو مسح ملف PDF فشل لسبب فني، الملف ممكن يفضل متخزّن على رابط عشوائي مش مربوط بأي عرض. والنسخ الاحتياطية وسجلات مزوّدي الخدمة (الاستضافة وقاعدة البيانات والإيميل) ممكن يفضل فيها نسخ من البيانات لفترة محدودة بعد المسح.",
+            "لو إنت عميل وعايز تعرف بياناتك أو تمسحها، كلّم المطور اللي اتعاملت معاه، أو تواصل معانا وإحنا نوصّل طلبك.",
+          ],
+        },
+        {
+          heading: "9. التعديلات وطرق التواصل",
           paragraphs: [
             "ممكن نحدّث السياسة دي من وقت للتاني، وهيظهر تاريخ آخر تحديث في أول الصفحة. لأي سؤال أو طلب متعلق ببياناتك، تواصل معانا من صفحة تواصل معنا أو على البريد الإلكتروني الموضح فيها.",
           ],
@@ -221,7 +239,21 @@ export const PAGES: Pages = {
           paragraphs: ["The site is meant for adults, and we do not knowingly collect data from anyone under 18."],
         },
         {
-          heading: "8. Changes and contact",
+          heading: "8. Client data in AqarArena Sales",
+          paragraphs: [
+            "AqarArena Sales is a tool we provide to developers' sales teams. When a salesperson records a client, we store the client's name, their mobile number and email if given, their stage with the salesperson, follow-up times, notes, the offers, holds and comparisons made for them, and a log of what was done.",
+            "This data belongs to the developer; AqarArena only stores it on the developer's behalf. It is seen by the salesperson the client is recorded with and by the team leads of the same developer, and a salesperson who made an offer or a hold for the client keeps seeing that offer or hold even if the client is handed to a colleague. If a colleague in the same team records the same number, they learn only whom the client is recorded with. No one from another developer's team can see it. The price offer's page and its PDF file carry the client's name, and anyone who has the link can open them.",
+            "Offer PDF files are stored with our hosting provider (Vercel), and an offer a salesperson sends by email goes through our email provider (Resend), with the file attached when there is one.",
+            "We never share client data with another developer, never sell it, and use it for nothing but running the tool for that developer.",
+            "We delete a client's data when the developer asks (a team lead can delete a client in the tool). Deletion removes the client's whole file, and their name, mobile number and email from every price offer and hold linked to their file, and from older offers made before client files existed with the same mobile number, or with the same email unless they carry a number different from the client's or another client's number, or the email belongs to someone on the sales team: those offers are cancelled and renamed “Deleted client”, and their stored PDF files are deleted.",
+            "Deletion does not reach a name a salesperson typed by hand as a note on a hold that is not linked to the client's file (such as older holds from before client files existed), nor older offers without the client's number or email or with their email and someone else's number, nor messages, emails and files already sent to the client, downloaded, or exported by the developer: those are with whoever holds them, and beyond our reach.",
+            "When a developer's account is closed and deleted from AqarArena, we delete all of its clients and their files, offers (with their PDF files), holds and comparisons.",
+            "If deleting a PDF file fails for a technical reason, the file may stay stored at a random address that no offer points to. Backups and service providers' logs (hosting, database and email) may keep copies of the data for a limited time after deletion.",
+            "If you are a client and want to see or delete your data, contact the developer you dealt with, or contact us and we will pass your request on.",
+          ],
+        },
+        {
+          heading: "9. Changes and contact",
           paragraphs: [
             "We may update this policy from time to time; the date of the last update is shown at the top. For any question or request about your data, contact us through the Contact page or at the email address shown there.",
           ],
@@ -268,23 +300,32 @@ export const PAGES: Pages = {
           ],
         },
         {
-          heading: "5. الملكية الفكرية",
+          heading: "5. AqarArena Sales وبيانات العملاء",
+          bullets: [
+            "المطور هو المسؤول عن بيانات العملاء اللي فريقه بيسجّلها في AqarArena Sales، وعن إن عنده أساس قانوني لجمعها وموافقة العملاء لما تكون لازمة. AqarArena بتخزّنها وتشغّلها بالنيابة عنه بس.",
+            "البيانات دي بيشوفها فريق مبيعات نفس المطور بس، كل واحد حسب دوره، ومش بتتشارك مع مطورين تانيين ولا بتتباع.",
+            "بنمسحها لو المطور طلب، أو لما حسابه يتقفل ويتمسح. مسح العميل بيشيل ملفه، واسمه ورقمه وإيميله من عروض الأسعار والحجوزات المربوطة بملفه، ومن العروض القديمة بنفس رقمه، أو بنفس إيميله لو مش عليها رقم حد تاني، والعروض دي بتتلغي. المسح مش بيوصل لاسم مكتوب بإيد كملاحظة على حجز مش مربوط بملف العميل، ولا لعرض قديم من غير رقمه أو إيميله، ولا للي اتبعت أو اتصدّر قبل كده. والنسخ الاحتياطية وسجلات مزوّدي الخدمة ممكن يفضل فيها نسخ لفترة محدودة. التفاصيل في سياسة الخصوصية.",
+            "قائد الفريق بس يقدر يصدّر قايمة العملاء، والمطور مسؤول عن أي نسخة بيصدّرها وعن حمايتها ومسحها.",
+          ],
+        },
+        {
+          heading: "6. الملكية الفكرية",
           paragraphs: [
             "تصميم الموقع وشعاره ونصوصه وأدواته ملك AqarArena. أسماء المشروعات والمطورين وشعاراتهم وصورهم ملك أصحابها، ومعروضة بغرض التعريف والمقارنة فقط.",
           ],
         },
         {
-          heading: "6. الروابط الخارجية",
+          heading: "7. الروابط الخارجية",
           paragraphs: ["الموقع ممكن يحتوي على روابط لمواقع المطورين أو جهات تانية، وإحنا مش مسؤولين عن محتواها أو سياساتها."],
         },
         {
-          heading: "7. حدود المسؤولية",
+          heading: "8. حدود المسؤولية",
           paragraphs: [
             "الموقع مقدّم \"كما هو\". في الحدود اللي يسمح بيها القانون، AqarArena مش مسؤولة عن أي خسارة أو ضرر ناتج عن الاعتماد على المعلومات المعروضة أو عن أي تعامل بين المستخدم والمطور.",
           ],
         },
         {
-          heading: "8. التعديلات والقانون المطبّق",
+          heading: "9. التعديلات والقانون المطبّق",
           paragraphs: [
             "ممكن نعدّل الشروط دي من وقت للتاني، واستمرارك في استخدام الموقع بعد التعديل معناه موافقتك عليه. الشروط دي بتخضع لقوانين جمهورية مصر العربية، وتختص محاكم القاهرة بأي نزاع بخصوصها.",
           ],
@@ -328,23 +369,32 @@ export const PAGES: Pages = {
           ],
         },
         {
-          heading: "5. Intellectual property",
+          heading: "5. AqarArena Sales and client data",
+          bullets: [
+            "The developer is responsible for the client data its team records in AqarArena Sales, and for having a lawful basis to collect it and the clients' consent where needed. AqarArena only stores and processes it on the developer's behalf.",
+            "This data is seen only by the same developer's sales team, each according to their role. It is never shared with other developers and never sold.",
+            "We delete it when the developer asks, or when its account is closed and deleted. Deleting a client removes their file, and their name, mobile number and email from the price offers and holds linked to their file, and from older offers with the same mobile number, or with the same email unless they carry someone else's number, and those offers are cancelled. It does not reach a name typed by hand as a note on a hold that is not linked to the client's file, an older offer without their number or email, nor anything already sent or exported. Backups and service providers' logs may keep copies for a limited time. The privacy policy has the details.",
+            "Only a team lead can export the client list, and the developer is responsible for any copy it exports, for keeping it safe and for deleting it.",
+          ],
+        },
+        {
+          heading: "6. Intellectual property",
           paragraphs: [
             "The site's design, logo, text and tools belong to AqarArena. Project and developer names, logos and photos belong to their owners and are shown for identification and comparison only.",
           ],
         },
         {
-          heading: "6. External links",
+          heading: "7. External links",
           paragraphs: ["The site may link to developers' websites or other parties; we are not responsible for their content or policies."],
         },
         {
-          heading: "7. Limitation of liability",
+          heading: "8. Limitation of liability",
           paragraphs: [
             "The site is provided \"as is\". To the extent permitted by law, AqarArena is not liable for any loss or damage arising from reliance on the information shown or from any dealings between a user and a developer.",
           ],
         },
         {
-          heading: "8. Changes and governing law",
+          heading: "9. Changes and governing law",
           paragraphs: [
             "We may change these terms from time to time; continuing to use the site after a change means you accept it. These terms are governed by the laws of the Arab Republic of Egypt, and the courts of Cairo have jurisdiction over any dispute about them.",
           ],

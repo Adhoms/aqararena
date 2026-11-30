@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  CLIENTS_NOUN,
+  FOLLOW_UPS_NOUN,
   HOLDS_NOUN,
   HOURS_NOUN,
   OFFERS_NOUN,
+  SALES_NOUN,
   UNITS_NOUN,
   countAr,
   currencyAr,
@@ -84,4 +87,15 @@ test("the Arabic admin screens write pounds in Arabic digits and dollars as they
 
 test("offers are counted like the other nouns", () => {
   assert.deepEqual([1, 2, 5, 30].map((n) => countAr(n, OFFERS_NOUN)), ["عرض", "عرضين", "٥ عروض", "٣٠ عرض"]);
+});
+
+test("clients, sales and follow-ups are counted by the Arabic rule", () => {
+  assert.equal(countAr(1, CLIENTS_NOUN), "عميل");
+  assert.equal(countAr(2, CLIENTS_NOUN), "عميلين");
+  assert.equal(countAr(3, CLIENTS_NOUN), "٣ عملاء");
+  assert.equal(countAr(11, CLIENTS_NOUN), "١١ عميل");
+  assert.equal(countAr(2, SALES_NOUN), "بيعتين");
+  assert.equal(countAr(5, SALES_NOUN), "٥ بيعات");
+  assert.equal(countAr(1, FOLLOW_UPS_NOUN), "متابعة");
+  assert.equal(countAr(12, FOLLOW_UPS_NOUN), "١٢ متابعة");
 });

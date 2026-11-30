@@ -49,7 +49,10 @@ The goal of each phase is something real users can open.
   - check server PDFs on a Vercel preview: the function's size and time with `@sparticuz/chromium`, and Arabic fonts shaped right to left in the printed file; keep `OFFER_PDF` unset on Vercel until this passes
   - send one real offer email through Resend (needs `RESEND_API_KEY`), with the PDF attached and the reply going to the salesperson
   - try the share sheet («مشاركة») with the PDF on a real phone (Android and iPhone)
-- [ ] AqarArena Sales, step 4: comparisons, clients and follow-ups, team page
+- [x] AqarArena Sales, step 4: clients (one per phone within a developer; agents their own, leads the team's; stages, notes, follow-ups on Cairo's clock with today's count on the menu; transfer and delete by leads), a file per client with every offer, share, hold, comparison, note, stage and transfer written with the event, offers and holds on clients, comparisons of 2 to 4 units with the client's page `/c/[token]`, the team page, the leads' CSV export, and the client-data clause in the terms and privacy policy
+- [ ] Before releasing step 4:
+  - [ ] **Legal review** of the client-data clauses (privacy section 8, terms section 5, Arabic and English; `src/content/pages.ts`), spec sections 9 and 12
+  - [ ] Run `scripts/client-scope.ts` once against a real PostgreSQL on this machine (a Docker `postgres`, migrated and seeded; the script refuses any other host): the local PGlite database runs one transaction at a time, so the client-phone index and the client locks are never raced locally
 - [ ] Subscription tiers (Basic / Pro / Enterprise) and featured listings
 
 ## Phase 3: Later

@@ -1,8 +1,9 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { del, put } from "@vercel/blob";
+import { put } from "@vercel/blob";
 import { db } from "@/lib/db";
 import { SITE_URL } from "@/lib/site";
+import { deleteOfferPdfs } from "./offer-blob";
 import { pdfEnabled, renderPdfIf } from "./pdf";
 
 // An issued offer's PDF (spec 7): /o/[token] printed by headless Chromium, stored once in Vercel Blob
@@ -47,7 +48,7 @@ export async function offerPdf(offer: { id: string; token: string; pdfUrl: strin
   const { count } = await db.salesOffer.updateMany({ where: { id: offer.id, status: "ISSUED", pdfUrl: null }, data: { pdfUrl: url } });
   if (count) return { url, bytes };
   // Another request stored one at the same moment (keep theirs), or the offer was cancelled meanwhile.
-  await del(url).catch(() => undefined);
+  await deleteOfferPdfs([url]);
   const theirs = await storedPdf(offer.id);
   return theirs ? { url: theirs, bytes: null } : null;
 }

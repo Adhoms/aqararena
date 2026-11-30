@@ -68,6 +68,10 @@ export const UNITS_NOUN: CountNoun = { one: "وحدة", two: "وحدتين", few
 export const HOLDS_NOUN: CountNoun = { one: "حجز", two: "حجزين", few: "حجوزات" };
 export const OFFERS_NOUN: CountNoun = { one: "عرض", two: "عرضين", few: "عروض" };
 export const DAYS_NOUN: CountNoun = { one: "يوم", two: "يومين", few: "أيام" };
+export const CLIENTS_NOUN: CountNoun = { one: "عميل", two: "عميلين", few: "عملاء" };
+/** A sale on the team page: a hold confirmed (CONVERTED). */
+export const SALES_NOUN: CountNoun = { one: "بيعة", two: "بيعتين", few: "بيعات" };
+export const FOLLOW_UPS_NOUN: CountNoun = { one: "متابعة", two: "متابعتين", few: "متابعات" };
 
 /**
  * A number with its noun, by the Arabic rule: 1 alone ("ساعة"), 2 as the dual ("ساعتين"), 3 to 10
@@ -113,6 +117,9 @@ export function websiteHref(site: string | undefined) {
   if (!site || site.startsWith("[")) return undefined;
   return site.startsWith("http") ? site : `https://${site}`;
 }
+
+/** Latin text (a unit label) or a name inside an Arabic line of plain text, isolated (first-strong isolate … pop) so the line reads in order wherever it shows. */
+export const isolate = (s: string) => `\u2068${s}\u2069`;
 
 /** Fills "{n} مشروع" style templates from the dictionaries. */
 export function fill(template: string, vars: Record<string, string | number>) {

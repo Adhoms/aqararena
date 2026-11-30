@@ -28,7 +28,7 @@ export function HoldStatus({ children, top = false }: { children: ReactNode; top
     (heading ?? status.current)?.focus();
   }, [result]);
 
-  const tone = result?.state.ok ? "text-brand" : "text-red-700 dark:text-red-300";
+  const tone = result?.state.ok ? "admin-ok" : "text-red-700 dark:text-red-300";
   // Never display:none, so screen readers keep listening to it; while empty it takes no room.
   const message = (
     <p ref={status} role="status" aria-live="polite" tabIndex={-1} className={`m-0 text-sm empty:sr-only ${top ? "admin-panel" : ""} ${tone}`}>

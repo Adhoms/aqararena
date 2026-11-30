@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { CompareTray } from "@/components/sales/compare-tray";
 import { SalesNav } from "@/components/sales/sales-nav";
+import { dueFollowUpCount } from "@/lib/sales/client-service";
 import { ROLE_LABELS } from "@/lib/sales/fields";
 import type { SalesUser } from "@/lib/sales/session";
 
@@ -11,25 +13,26 @@ const brand = (
   </span>
 );
 
-/** Header and frame for every signed-in /sales page. */
-export function SalesShell({ me, title, children, actions }: { me: SalesUser; title: ReactNode; children: ReactNode; actions?: ReactNode }) {
+/** Header and frame for every signed-in /sales page. Reads today's follow-ups for the menu's badge. `comparing`: the units the page itself compares. */
+export async function SalesShell({ me, title, children, actions, comparing }: { me: SalesUser; title: ReactNode; children: ReactNode; actions?: ReactNode; comparing?: string[] }) {
+  const due = await dueFollowUpCount({ id: me.id, role: me.role, developerId: me.developer.id });
   return (
     <div className="min-h-screen">
       <header className="sm:sticky sm:top-0 z-20 border-b border-line bg-ground/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
-          <Link href="/sales" className="no-underline">
+          <Link href="/sales" className="inline-flex min-h-11 items-center no-underline sm:min-h-0">
             {brand}
           </Link>
           <span className="admin-badge">{me.developer.nameAr}</span>
           <nav aria-label="قائمة المبيعات" className="flex flex-wrap gap-1 text-sm">
-            <SalesNav />
+            <SalesNav role={me.role} due={due} />
           </nav>
           <div className="ms-auto flex items-center gap-3 text-sm">
             <span className="text-muted">
               {me.nameAr} · {ROLE_LABELS[me.role]}
             </span>
             <form action="/sales/logout" method="post">
-              <button type="submit" className="admin-btn-ghost">
+              <button type="submit" className="admin-btn-ghost min-h-11 sm:min-h-0">
                 خروج
               </button>
             </form>
@@ -43,6 +46,7 @@ export function SalesShell({ me, title, children, actions }: { me: SalesUser; ti
         </div>
         {children}
       </main>
+      <CompareTray owner={me.id} shown={comparing} />
     </div>
   );
 }

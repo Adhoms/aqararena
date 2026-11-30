@@ -28,10 +28,32 @@ export function isBusy(e: unknown) {
   return code === "55P03" || code === "40P01";
 }
 
+/** A deadlock (40P01, Prisma P2034): Postgres aborted this side, and running it once more usually succeeds. */
+export function isDeadlock(e: unknown) {
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034") return true;
+  return pgCode(e) === "40P01";
+}
+
 /** True when `e` is a second ACTIVE hold refused by "UnitHold_unitId_active_key". When the adapter
  *  doesn't say which index refused it, any unique violation on a hold insert counts. */
 export function isActiveHoldClash(e: unknown) {
   if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")) return false;
   const constraint = (e.meta as { driverAdapterError?: { cause?: { constraint?: { index?: unknown } } } } | undefined)?.driverAdapterError?.cause?.constraint;
   return constraint?.index === undefined || constraint.index === "UnitHold_unitId_active_key";
+}
+
+/**
+ * True when `e` is a second client with the same phone in one developer, refused by the partial index
+ * "Client_developerId_phoneKey_key". When the adapter names no index, a unique violation on the Client
+ * table counts (a client's only other unique key is its id).
+ */
+export function isClientPhoneClash(e: unknown) {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")) return false;
+  type Cause = { constraint?: { index?: unknown; fields?: unknown }; table?: unknown };
+  const cause = (e.meta as { driverAdapterError?: { cause?: Cause } } | undefined)?.driverAdapterError?.cause;
+  const constraint = cause?.constraint;
+  if (constraint?.index !== undefined) return constraint.index === "Client_developerId_phoneKey_key";
+  // The adapter reads fields from Postgres's detail, Key ("developerId", "phoneKey")=(…): quoted.
+  if (Array.isArray(constraint?.fields)) return constraint.fields.some((f) => typeof f === "string" && f.replace(/"/g, "") === "phoneKey");
+  return cause?.table === "Client";
 }

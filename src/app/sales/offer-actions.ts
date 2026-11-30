@@ -1,18 +1,18 @@
 "use server";
 
-import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { db } from "@/lib/db";
 import { emailEnabled, sendEmail } from "@/lib/email";
 import { FormReader, type FormState } from "@/lib/admin/form";
 import { fill } from "@/lib/format";
-import { withinRate } from "@/lib/throttle";
+import { clearExpired, withinRate } from "@/lib/throttle";
+import { isBusy } from "@/lib/sales/hold-errors";
 import { OFFER_COPY } from "@/lib/sales/offer-copy";
 import { ensureOfferPdf, offerFileName, offerUrl, requestOrigin } from "@/lib/sales/offer-pdf";
 import { approveOffer, cancelOffer, createOffer, loadOffer, recordShare, type ShareChannel } from "@/lib/sales/offer-service";
 import { readOfferForm, type OfferActor } from "@/lib/sales/offers";
 import { PdfBusyError } from "@/lib/sales/pdf";
+import { RECIPIENT_PREFIX, recipientKey } from "@/lib/sales/recipient-key";
 import { offerMessage } from "@/lib/sales/share";
 import { requireSales, type SalesUser } from "@/lib/sales/session";
 
@@ -26,8 +26,8 @@ const EMAILS_PER_HOUR = 20;
 const COMPANY_EMAILS_PER_HOUR = 100;
 /** To one address, from anyone: a client is never flooded with offers. */
 const RECIPIENT_EMAILS_PER_HOUR = 3;
-/** The address as a throttle key: hashed, so the address itself is never stored there. */
-const recipientKey = (email: string) => createHash("sha256").update(email.trim().toLowerCase()).digest("hex").slice(0, 32);
+/** How often an email also clears the expired counters (about one in 50). */
+const CLEAR_CHANCE = 0.02;
 const isId = (v: string) => /^[a-z0-9]{10,40}$/i.test(v);
 /** One address, nothing that would make it a list of them. */
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
@@ -66,6 +66,16 @@ export async function cancelOfferAction(_: FormState, data: FormData): Promise<F
   return result;
 }
 
+/** Notes a share. It has already happened, so a busy row (and, once an email went out, anything else) is only logged, never shown as a failure. */
+async function noteShare(...args: Parameters<typeof recordShare>) {
+  try {
+    await recordShare(...args);
+  } catch (e) {
+    if (!isBusy(e) && args[2] !== "EMAIL") throw e;
+    console.error("[offer-share] not recorded", { offer: args[1], channel: args[2] }, e);
+  }
+}
+
 const TAPPED: readonly ShareChannel[] = ["WHATSAPP", "TELEGRAM", "DEVICE"];
 
 /**
@@ -75,7 +85,7 @@ const TAPPED: readonly ShareChannel[] = ["WHATSAPP", "TELEGRAM", "DEVICE"];
 export async function recordShareAction(offerId: string, channel: Exclude<ShareChannel, "EMAIL">): Promise<void> {
   const me = await requireSales();
   if (typeof offerId !== "string" || !isId(offerId) || !TAPPED.includes(channel)) return;
-  await recordShare(actor(me), offerId, channel);
+  await noteShare(actor(me), offerId, channel);
   revalidatePath(`/sales/offers/${offerId}`);
 }
 
@@ -99,7 +109,8 @@ export async function emailOfferAction(_: FormState, data: FormData): Promise<Fo
   if (!offer.canShare || !offer.token || !snap) return { ok: false, message: "العرض ده مينفعش يتبعت دلوقتي" };
   if (!emailEnabled()) return { ok: false, message: "الإيميل مش متفعّل على الموقع لسه. ابعت العرض على واتساب أو تليجرام، أو انسخ الرابط" };
   // The address first, so a refused one uses up nothing of the salesperson's or the company's hour.
-  if (!(await withinRate(`offer-email-to:${recipientKey(to)}`, RECIPIENT_EMAILS_PER_HOUR, 60))) {
+  const recipient = recipientKey(to);
+  if (recipient && !(await withinRate(recipient, RECIPIENT_EMAILS_PER_HOUR, 60))) {
     return { ok: false, message: "اتبعت للإيميل ده عروض كتير في الساعة دي. جرّب بعد شوية، أو ابعت على واتساب" };
   }
   if (!(await withinRate(`offer-email:${me.id}`, EMAILS_PER_HOUR, 60))) {
@@ -108,6 +119,8 @@ export async function emailOfferAction(_: FormState, data: FormData): Promise<Fo
   if (!(await withinRate(`offer-email-dev:${me.developer.id}`, COMPANY_EMAILS_PER_HOUR, 60))) {
     return { ok: false, message: "شركتك بعتت إيميلات كتير في الساعة دي. جرّب بعد شوية، أو ابعت على واتساب" };
   }
+  // Now and then, the addresses' counters whose hour has ended go: one is left behind for every address.
+  if (Math.random() < CLEAR_CHANCE) await clearExpired(RECIPIENT_PREFIX).catch((e) => console.error("[offer-email] expired counters not cleared", e));
   let pdf: string | null = null;
   try {
     pdf = await ensureOfferPdf({ id: offer.id, token: offer.token, pdfUrl: offer.pdfUrl }, requestOrigin());
@@ -142,8 +155,8 @@ export async function emailOfferAction(_: FormState, data: FormData): Promise<Fo
   if (!sent) return { ok: false, message: "الإيميل مااتبعتش. جرّب تاني، أو ابعت الرابط على واتساب" };
   // For spotting abuse in the logs: the company, the offer and the address's domain, never the address.
   console.info("[offer-email]", { developer: me.developer.id, offer: offer.id, domain: to.slice(to.lastIndexOf("@") + 1).toLowerCase() });
-  await recordShare(actor(me), offer.id, "EMAIL");
-  await db.salesOffer.updateMany({ where: { id: offer.id, salesAccountId: me.id, developerId: me.developer.id }, data: { clientEmail: to } });
+  // The address goes on the offer (never on the client's file) in the share's own transaction (recordShare), only while it is issued.
+  await noteShare(actor(me), offer.id, "EMAIL", { email: to });
   revalidatePath(`/sales/offers/${offer.id}`);
   return { ok: true, message: pdf ? `اتبعت ✓ لـ ${to} والـ PDF مرفق` : `اتبعت ✓ لـ ${to} برابط العرض` };
 }

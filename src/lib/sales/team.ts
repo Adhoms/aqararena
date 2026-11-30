@@ -22,6 +22,12 @@ export const soldSince = (since: Date): Prisma.UnitHoldWhereInput => ({
   OR: [{ convertedAt: { gte: since } }, { convertedAt: null, updatedAt: { gte: since } }],
 });
 
+/** The same for a period that is over: from `from`, before `to`. */
+export const soldBetween = (from: Date, to: Date): Prisma.UnitHoldWhereInput => ({
+  status: "CONVERTED",
+  OR: [{ convertedAt: { gte: from, lt: to } }, { convertedAt: null, updatedAt: { gte: from, lt: to } }],
+});
+
 /** Active salespeople always; a disabled one only when the period has something of theirs. Most sales, then offers, then holds first. */
 export function teamRows(members: TeamMember[], counts: TeamCounts): TeamRow[] {
   return members
@@ -39,4 +45,28 @@ export function teamRows(members: TeamMember[], counts: TeamCounts): TeamRow[] {
 
 export function teamTotals(rows: TeamRow[]): TeamFigures {
   return rows.reduce((t, r) => ({ offers: t.offers + r.offers, holds: t.holds + r.holds, sales: t.sales + r.sales, live: t.live + r.live }), { offers: 0, holds: 0, sales: 0, live: 0 });
+}
+
+/** The periods a company's account may look at in the portal («نشاط المبيعات»). */
+export const ACTIVITY_DAYS = [7, 30, 90] as const;
+export type ActivityDays = (typeof ACTIVITY_DAYS)[number];
+/** The period asked for in the address; 30 days when it isn't one of them. */
+export const readActivityDays = (raw: string | string[] | undefined): ActivityDays => ACTIVITY_DAYS.find((d) => String(d) === raw) ?? TEAM_DAYS;
+
+/** The period of the same length just before the last `days`, to compare with. */
+export const periodBefore = (now: Date, days: number) => ({ from: sinceDays(now, days * 2), to: sinceDays(now, days) });
+
+export type ProjectRow = { id: string; name: string } & TeamFigures;
+
+/** The same figures per project, from counts per unit: most sales, then offers, then holds first. A unit that was deleted isn't in `units`, so it counts for no project. */
+export function projectRows(units: { id: string; projectId: string; project: string }[], counts: TeamCounts): ProjectRow[] {
+  const rows = new Map<string, ProjectRow>();
+  for (const u of units) {
+    const row = rows.get(u.projectId) ?? { id: u.projectId, name: u.project, offers: 0, holds: 0, sales: 0, live: 0 };
+    for (const key of ["offers", "holds", "sales", "live"] as const) row[key] += counts[key].get(u.id) ?? 0;
+    rows.set(u.projectId, row);
+  }
+  return [...rows.values()]
+    .filter((r) => r.offers + r.holds + r.sales + r.live > 0)
+    .sort((a, b) => b.sales - a.sales || b.offers - a.offers || b.holds - a.holds || a.name.localeCompare(b.name, "ar"));
 }

@@ -29,7 +29,7 @@ import { newOfferToken } from "../src/lib/sales/offer-token";
 import { recipientKey } from "../src/lib/sales/recipient-key";
 import { markNoticesRead, myNotices, noticeCount } from "../src/lib/sales/notice-service";
 import { setSalesEnabled } from "../src/lib/sales/sales-switch";
-import { teamActivity } from "../src/lib/sales/team-service";
+import { companyActivity, teamActivity } from "../src/lib/sales/team-service";
 
 const HOUR = 3_600_000;
 const GONE = { ok: false, message: CLIENT_GONE };
@@ -132,6 +132,13 @@ async function main() {
       const page = await myNotices(agent1);
       assert.deepEqual(page.notices.map((n) => n.kind).reverse(), ["OFFER_APPROVED", "OFFER_REJECTED", "HOLD_ENDED", "HOLD_ENDED"]);
       assert.equal(page.notices.some((n) => n.text.includes(secret)), false, "no client's name in a notice");
+      // The company's own page (portal): one approved offer (cancelled later, it went out), three holds, no sale; and nothing of it for another company.
+      const mine = await companyActivity(devX, 7);
+      assert.deepEqual(mine.rows.filter((r) => r.id === agent1.id).map((r) => [r.offers, r.holds, r.sales, r.live]), [[1, 3, 0, 0]]);
+      assert.equal(mine.projects.length, 1);
+      assert.equal(JSON.stringify(mine).includes(secret), false, "no client's name on the company's page");
+      const other = await companyActivity(devY as string, 7);
+      assert.deepEqual([other.rows.map((r) => r.id), other.projects, other.liveHolds, other.recentSales], [[leadY.id], [], [], []]);
       await markNoticesRead(agent2, page.notices[0].id);
       await markNoticesRead(agent2);
       assert.equal((await myNotices(agent1)).unread, 4, "nobody marks a colleague's notices read");

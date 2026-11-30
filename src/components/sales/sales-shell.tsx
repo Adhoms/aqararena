@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { SalesNav } from "@/components/sales/sales-nav";
+import { dueFollowUpCount } from "@/lib/sales/client-service";
 import { ROLE_LABELS } from "@/lib/sales/fields";
 import type { SalesUser } from "@/lib/sales/session";
 
@@ -11,8 +12,9 @@ const brand = (
   </span>
 );
 
-/** Header and frame for every signed-in /sales page. */
-export function SalesShell({ me, title, children, actions }: { me: SalesUser; title: ReactNode; children: ReactNode; actions?: ReactNode }) {
+/** Header and frame for every signed-in /sales page. Reads today's follow-ups for the menu's badge. */
+export async function SalesShell({ me, title, children, actions }: { me: SalesUser; title: ReactNode; children: ReactNode; actions?: ReactNode }) {
+  const due = await dueFollowUpCount({ id: me.id, role: me.role, developerId: me.developer.id });
   return (
     <div className="min-h-screen">
       <header className="sm:sticky sm:top-0 z-20 border-b border-line bg-ground/90 backdrop-blur">
@@ -22,7 +24,7 @@ export function SalesShell({ me, title, children, actions }: { me: SalesUser; ti
           </Link>
           <span className="admin-badge">{me.developer.nameAr}</span>
           <nav aria-label="قائمة المبيعات" className="flex flex-wrap gap-1 text-sm">
-            <SalesNav />
+            <SalesNav role={me.role} due={due} />
           </nav>
           <div className="ms-auto flex items-center gap-3 text-sm">
             <span className="text-muted">

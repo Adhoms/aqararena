@@ -30,7 +30,8 @@ import { salesClientWhere, salesComparisonWhere, teamClientWhere, transferTarget
 
 type Client = typeof db;
 type Tx = Prisma.TransactionClient;
-export type ActionResult = { ok: boolean; message: string };
+/** `field`: the form field the message is about (a phone already someone's client). */
+export type ActionResult = { ok: boolean; message: string; field?: "phone" };
 export type CreateResult = { ok: true; id: string } | { ok: false; message: string; field?: "phone" };
 
 const GONE = { ok: false, message: CLIENT_GONE } as const;
@@ -182,7 +183,7 @@ export async function updateClient(me: ClientActor, id: string, input: NewClient
   const found = await db.client.findFirst({ where: { id, ...salesClientWhere(me) }, select: { id: true } });
   if (!found) return GONE;
   const taken = await phoneTakenMessage(me, input.phoneKey, found.id);
-  if (taken) return { ok: false, message: taken };
+  if (taken) return { ok: false, message: taken, field: "phone" };
   try {
     const { count } = await db.client.updateMany({
       where: { id: found.id, ...salesClientWhere(me) },
@@ -191,7 +192,7 @@ export async function updateClient(me: ClientActor, id: string, input: NewClient
     return count ? { ok: true, message: "اتحفظ ✓" } : GONE;
   } catch (e) {
     if (!isClientPhoneClash(e)) throw e;
-    return { ok: false, message: (await phoneTakenMessage(me, input.phoneKey, found.id)) ?? "الرقم ده لسه اتسجّل لعميل تاني" };
+    return { ok: false, message: (await phoneTakenMessage(me, input.phoneKey, found.id)) ?? "الرقم ده لسه اتسجّل لعميل تاني", field: "phone" };
   }
 }
 

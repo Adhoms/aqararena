@@ -42,7 +42,7 @@ export function ComparisonDocument({ comparison }: { comparison: PublicCompariso
         <ComparisonTable units={units} />
       </section>
 
-      <p className="m-0 text-xs leading-relaxed text-pretty text-muted">الأسعار وخطط السداد زي ما كانت يوم {made}، وممكن تتغيّر. اتأكد من السعر الحالي قبل أي قرار أو دفع.</p>
+      <p className="m-0 text-xs leading-relaxed text-pretty text-muted">الأسعار وخطط السداد زي ما كانت يوم {made}، من غير وديعة الصيانة، وممكن تتغيّر. اتأكد من السعر الحالي قبل أي قرار أو دفع.</p>
 
       <section aria-labelledby="contact-title" className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-5">
         <h2 id="contact-title" className="m-0 font-display text-xl">
@@ -69,7 +69,7 @@ export function ComparisonDocument({ comparison }: { comparison: PublicCompariso
         {hotline && (
           <p className="m-0 text-sm text-muted">
             الخط الساخن لـ {developer.nameAr}:{" "}
-            <a href={telHref(hotline)}>
+            <a href={telHref(hotline)} className="inline-flex min-h-11 items-center">
               <bdi dir="ltr">{hotline}</bdi>
             </a>
           </p>

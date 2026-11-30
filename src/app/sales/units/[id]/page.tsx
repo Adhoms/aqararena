@@ -128,7 +128,7 @@ export default async function SalesUnitPage({ params }: PageProps<"/sales/units/
                   {unit.state === "HELD" ? "مينفعش عرض سعر وهي محجوزة لزميل" : "مينفعش عرض سعر على وحدة مش متاحة"}
                 </span>
               )}
-              <CompareToggle owner={me.id} unitId={unit.id} label={unit.label} />
+              <CompareToggle owner={me.id} unitId={unit.id} label={unit.label} canAdd={unit.state === "AVAILABLE" || unit.state === "HELD"} />
               <a
                 href={`/ar/projects/${unit.project.slug}`}
                 target="_blank"

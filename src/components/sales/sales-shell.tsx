@@ -13,8 +13,8 @@ const brand = (
   </span>
 );
 
-/** Header and frame for every signed-in /sales page. Reads today's follow-ups for the menu's badge. */
-export async function SalesShell({ me, title, children, actions }: { me: SalesUser; title: ReactNode; children: ReactNode; actions?: ReactNode }) {
+/** Header and frame for every signed-in /sales page. Reads today's follow-ups for the menu's badge. `comparing`: the units the page itself compares. */
+export async function SalesShell({ me, title, children, actions, comparing }: { me: SalesUser; title: ReactNode; children: ReactNode; actions?: ReactNode; comparing?: string[] }) {
   const due = await dueFollowUpCount({ id: me.id, role: me.role, developerId: me.developer.id });
   return (
     <div className="min-h-screen">
@@ -46,7 +46,7 @@ export async function SalesShell({ me, title, children, actions }: { me: SalesUs
         </div>
         {children}
       </main>
-      <CompareTray owner={me.id} />
+      <CompareTray owner={me.id} shown={comparing} />
     </div>
   );
 }

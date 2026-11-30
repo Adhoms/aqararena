@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Money } from "@/components/sales/money";
-import type { ComparisonPlan, ComparisonUnit } from "@/lib/sales/comparison";
+import { planLines, type ComparisonPlan, type ComparisonUnit } from "@/lib/sales/comparison";
 import { floorLabel, subTypeSingular, viewLabel } from "@/lib/sales/labels";
 
 /** A unit as the table shows it: from a snapshot (without its id on the client's page), with its live availability there. */
@@ -25,23 +25,17 @@ function Plans({ plans, currency }: { plans: ComparisonPlan[]; currency: TableUn
     <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
       {plans.map((p, i) => (
         <li key={i} className="flex flex-col gap-0.5">
-          <span className="text-xs text-muted">{p.name}</span>
-          {p.cash ? (
-            <span>
-              كاش <Money value={p.down} currency={currency} />
-            </span>
-          ) : (
-            <>
-              <span>
-                مقدم <Money value={p.down} currency={currency} />
-              </span>
-              {p.monthly !== null && (
-                <span>
-                  {p.custom ? "متوسط شهري" : "شهري"} <Money value={p.monthly} currency={currency} />
+          <bdi className="text-xs text-muted">{p.name}</bdi>
+          {planLines(p).map((l) => (
+            <span key={l.label} className={l.quiet ? "text-xs text-muted" : ""}>
+              {l.label}{" "}
+              {l.value !== null && (
+                <span className="whitespace-nowrap">
+                  <Money value={l.value} currency={currency} />
                 </span>
               )}
-            </>
-          )}
+            </span>
+          ))}
         </li>
       ))}
     </ul>
@@ -51,17 +45,18 @@ function Plans({ plans, currency }: { plans: ComparisonPlan[]; currency: TableUn
 /**
  * Units side by side, phone first: a column per unit, a row per figure, the row names pinned. On a narrow
  * screen the table scrolls sideways inside its own frame (`relative`, so texts hidden for screen readers
- * stay inside it too); the page itself never does. `head` adds something under a unit's name (the compare
- * page's «شيل»).
+ * stay inside it too); the page itself never does. `top` adds rows before the figures (the compare page's
+ * state and «شيل»).
  */
-export function ComparisonTable<U extends TableUnit>({ units, head }: { units: U[]; head?: (unit: U) => ReactNode }) {
+export function ComparisonTable<U extends TableUnit>({ units, top = [] }: { units: U[]; top?: { label: string; cell: (unit: U) => ReactNode }[] }) {
   const rows: [string, (u: U) => ReactNode][] = [
-    ["المشروع", (u) => u.project],
+    ...top.map((t): [string, (u: U) => ReactNode] => [t.label, t.cell]),
+    ["المشروع", (u) => <bdi>{u.project}</bdi>],
     [
       "النموذج",
       (u) => (
         <>
-          <bdi dir="ltr">{u.typeCode}</bdi> · {u.typeName ?? subTypeSingular(u.subType)}
+          <bdi dir="ltr">{u.typeCode}</bdi> · <bdi>{u.typeName ?? subTypeSingular(u.subType)}</bdi>
         </>
       ),
     ],
@@ -100,7 +95,6 @@ export function ComparisonTable<U extends TableUnit>({ units, head }: { units: U
                   {u.available === false && (
                     <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-muted ring-1 ring-inset ring-line-strong">الوحدة دي مبقتش متاحة</span>
                   )}
-                  {head?.(u)}
                 </span>
               </th>
             ))}

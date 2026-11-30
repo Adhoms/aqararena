@@ -9,7 +9,8 @@ import { recordComparisonShareAction } from "@/app/sales/comparison-actions";
 const button =
   "press inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-line-strong bg-surface px-4 text-sm font-medium text-ink no-underline hover:border-brand hover:text-ink sm:min-h-10 sm:justify-start";
 
-export function ComparisonShare({ id, url, whatsappUrl, toClient }: { id: string; url: string; whatsappUrl: string; toClient: boolean }) {
+/** `whatsappUrl` null: nothing left to send (every unit is taken). `warning`: units of it taken since. */
+export function ComparisonShare({ id, url, whatsappUrl, toClient, warning }: { id: string; url: string; whatsappUrl: string | null; toClient: boolean; warning: string | null }) {
   const [copied, setCopied] = useState(false);
   const [note, setNote] = useState("");
   const link = useRef<HTMLInputElement>(null);
@@ -32,13 +33,16 @@ export function ComparisonShare({ id, url, whatsappUrl, toClient }: { id: string
         <h2 id={`share-title-${id}`} className="font-display text-xl">
           ابعت المقارنة
         </h2>
-        <p className="m-0 text-sm text-pretty text-muted">{toClient ? "الواتساب هيفتح على رقم العميل والرسالة جاهزة." : "الرسالة والرابط جاهزين، اختار انت هتبعتهم لمين."}</p>
+        {whatsappUrl && <p className="m-0 text-sm text-pretty text-muted">{toClient ? "الواتساب هيفتح على رقم العميل والرسالة جاهزة." : "الرسالة والرابط جاهزين، اختار انت هتبعتهم لمين."}</p>}
       </div>
+      {warning && <p className="m-0 rounded-xl bg-brass-soft px-4 py-3 text-sm leading-relaxed text-pretty text-brass-dark">{warning}</p>}
       <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap">
-        <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className={button} onClick={() => void recordComparisonShareAction(id).catch(() => undefined)}>
-          <WhatsappLogo size={20} weight="fill" aria-hidden="true" /> واتساب
-          <span className="sr-only">(بتفتح برّه الصفحة)</span>
-        </a>
+        {whatsappUrl && (
+          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className={button} onClick={() => void recordComparisonShareAction(id).catch(() => undefined)}>
+            <WhatsappLogo size={20} weight="fill" aria-hidden="true" /> واتساب
+            <span className="sr-only">(بتفتح برّه الصفحة)</span>
+          </a>
+        )}
         <a href={url} target="_blank" rel="noopener" className={button}>
           افتح المقارنة <span aria-hidden="true">↗</span>
           <span className="sr-only">(بتفتح في تبويب جديد)</span>

@@ -99,9 +99,9 @@ export function UnitResults({ rows, basis, showProject, owner }: { rows: SalesUn
               </span>
             )}
           </Link>
-          {/* Beside the link, never inside it. Only units a client could still take. */}
+          {/* Beside the link, never inside it. Only units a client could still take go in; any can come out. */}
           <span className="w-11 shrink-0 pt-2.5 md:pt-0">
-            {(r.state === "AVAILABLE" || r.state === "HELD") && <CompareToggle owner={owner} unitId={r.id} label={r.label} compact />}
+            <CompareToggle owner={owner} unitId={r.id} label={r.label} canAdd={r.state === "AVAILABLE" || r.state === "HELD"} compact />
           </span>
         </li>
       ))}

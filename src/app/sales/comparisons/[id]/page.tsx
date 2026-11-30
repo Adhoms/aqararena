@@ -22,6 +22,9 @@ export default async function SalesComparisonPage({ params, searchParams }: Page
   const { id } = await params;
   const c = /^[a-z0-9]{10,40}$/i.test(id) ? await loadComparison(actor, id) : null;
   if (!c) notFound();
+  // Live: which units are still for sale. The figures stay as frozen.
+  const units = c.snap.units.map((u) => ({ ...u, available: c.open.has(u.id) }));
+  const gone = units.filter((u) => !u.available).length;
   const fresh = (await searchParams).new === "1";
   const url = comparisonUrl(c.token);
   const number = whatsappNumber(c.client?.phone);
@@ -43,7 +46,7 @@ export default async function SalesComparisonPage({ params, searchParams }: Page
   ];
   return (
     <SalesShell me={me} title="مقارنة">
-      {fresh && <ClearTray owner={me.id} comparisonId={c.id} />}
+      {fresh && <ClearTray owner={me.id} comparisonId={c.id} unitIds={c.snap.units.map((u) => u.id)} />}
       <Link href="/sales/compare" className="press -mt-3 inline-flex min-h-11 items-center gap-1.5 self-start text-sm sm:min-h-0">
         <span aria-hidden="true">→</span> المقارنة
       </Link>
@@ -62,9 +65,17 @@ export default async function SalesComparisonPage({ params, searchParams }: Page
             ))}
         </dl>
       </section>
-      {c.mine && <ComparisonShare id={c.id} url={url} whatsappUrl={whatsappShareUrl(comparisonMessage(c.snap.units), url, number)} toClient={number !== null} />}
+      {c.mine && (
+        <ComparisonShare
+          id={c.id}
+          url={url}
+          whatsappUrl={gone < units.length ? whatsappShareUrl(comparisonMessage(c.snap.units), url, number) : null}
+          toClient={number !== null}
+          warning={gone === 0 ? null : gone === units.length ? "وحدات المقارنة دي كلها مبقتش متاحة. اعمل مقارنة جديدة." : "فيه وحدة أو أكتر مبقتش متاحة، والعميل هيشوفها متعلّمة في صفحته."}
+        />
+      )}
       <section aria-label="الوحدات" className="admin-panel">
-        <ComparisonTable units={c.snap.units} />
+        <ComparisonTable units={units} />
       </section>
     </SalesShell>
   );

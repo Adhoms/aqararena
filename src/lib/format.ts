@@ -118,6 +118,9 @@ export function websiteHref(site: string | undefined) {
   return site.startsWith("http") ? site : `https://${site}`;
 }
 
+/** Latin text (a unit label) or a name inside an Arabic line of plain text, isolated (first-strong isolate … pop) so the line reads in order wherever it shows. */
+export const isolate = (s: string) => `\u2068${s}\u2069`;
+
 /** Fills "{n} مشروع" style templates from the dictionaries. */
 export function fill(template: string, vars: Record<string, string | number>) {
   return template.replace(/\{(\w+)\}/g, (match, key: string) => (key in vars ? String(vars[key]) : match));

@@ -2,10 +2,10 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Check, Plus } from "@phosphor-icons/react";
 import { UNITS_NOUN, countAr } from "@/lib/format";
-import { COMPARE_MIN, parseTray, readUnitIds, toggleTray } from "@/lib/sales/comparison";
+import { COMPARE_MIN, parseTray, toggleTray } from "@/lib/sales/comparison";
 
 // The units a salesperson picked to compare (phase-4 decision 6), kept in this browser under their own
 // account's key. Every storage call is wrapped: with storage blocked (a private window, a locked-down
@@ -77,10 +77,11 @@ function useTray(owner: string) {
 
 /**
  * «إضافة للمقارنة»: puts the unit in the tray or takes it out. A fifth unit is refused, and the bar says
- * why. `compact`: an icon button for a results row.
+ * why. `canAdd` false (reserved or sold): only a way out of the tray. `compact`: an icon button for a results row.
  */
-export function CompareToggle({ owner, unitId, label, compact = false }: { owner: string; unitId: string; label: string; compact?: boolean }) {
+export function CompareToggle({ owner, unitId, label, canAdd, compact = false }: { owner: string; unitId: string; label: string; canAdd: boolean; compact?: boolean }) {
   const inTray = useTray(owner).includes(unitId);
+  if (!canAdd && !inTray) return null;
   const toggle = () => {
     // The tray as it is now, not as last drawn: another tab may have just changed it.
     const next = toggleTray(snapshot(owner), unitId);
@@ -116,49 +117,55 @@ export function CompareToggle({ owner, unitId, label, compact = false }: { owner
 
 /**
  * The bar at the bottom of every Sales page while the tray holds units: how many, «قارن» from two, and
- * «مسح». Not on the compare page when it already shows the tray's units.
+ * «مسح». Not on the compare page while its table shows the tray's units (`shown`).
  */
-export function CompareTray({ owner }: { owner: string }) {
+export function CompareTray({ owner, shown }: { owner: string; shown?: string[] }) {
   const ids = useTray(owner);
   const full = useSyncExternalStore(subscribe, () => refused.has(owner), () => false);
-  const pathname = usePathname();
-  const asked = readUnitIds(useSearchParams().getAll("u"));
-  if (!ids.length || (pathname === "/sales/compare" && ids.every((id) => asked.includes(id)))) return null;
   const ready = ids.length >= COMPARE_MIN;
+  const hidden = !ids.length || (shown !== undefined && ids.every((id) => shown.includes(id)));
+  const count = `${countAr(ids.length, UNITS_NOUN)} للمقارنة`;
+  const hint = full ? "دي أقصى حاجة، شيل واحدة الأول" : ready ? "" : "ضيف وحدة كمان";
   return (
     <>
-      {/* Room for the bar, so it never covers the end of the page. */}
-      <div aria-hidden="true" className="h-32 sm:h-20" />
-      <div role="region" aria-label="المقارنة" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ground/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          {/* The tray's count, and why a fifth unit was refused, read out as they change. */}
-          <p role="status" aria-live="polite" className="m-0 min-w-0 text-sm">
-            {countAr(ids.length, UNITS_NOUN)} للمقارنة
-            {full ? (
-              <span className="text-red-700 dark:text-red-300"> · دي أقصى حاجة، شيل واحدة الأول</span>
-            ) : (
-              !ready && <span className="text-muted"> · ضيف وحدة كمان</span>
-            )}
-          </p>
-          <div className="ms-auto flex gap-2">
-            <button type="button" onClick={() => write(owner, [])} className="press admin-btn-ghost min-h-11 sm:min-h-9">
-              مسح <span className="sr-only">المقارنة</span>
-            </button>
-            {ready ? (
-              <Link href={`/sales/compare?u=${ids.join(",")}`} className="press admin-btn min-h-11 sm:min-h-9">
-                قارن
-              </Link>
-            ) : (
-              <button type="button" disabled className="admin-btn min-h-11 disabled:cursor-not-allowed sm:min-h-9">
-                قارن
-              </button>
-            )}
+      {/* Always there, so a screen reader hears the tray change, its first and last unit too. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {ids.length ? [count, hint].filter(Boolean).join("، ") : ""}
+      </p>
+      {!hidden && (
+        <>
+          {/* Room for the bar, so it never covers the end of the page. */}
+          <div aria-hidden="true" className="h-32 sm:h-20" />
+          <div role="region" aria-label="المقارنة" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ground/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+              <p className="m-0 min-w-0 text-sm">
+                {count}
+                {hint && <span className={full ? "text-red-700 dark:text-red-300" : "text-muted"}> · {hint}</span>}
+              </p>
+              <div className="ms-auto flex gap-2">
+                <button type="button" onClick={() => write(owner, [])} className="press admin-btn-ghost min-h-11 sm:min-h-9">
+                  مسح <span className="sr-only">المقارنة</span>
+                </button>
+                {ready ? (
+                  <Link href={`/sales/compare?u=${ids.join(",")}`} className="press admin-btn min-h-11 sm:min-h-9">
+                    قارن
+                  </Link>
+                ) : (
+                  <button type="button" disabled className="admin-btn min-h-11 disabled:cursor-not-allowed sm:min-h-9">
+                    قارن
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
+        </>
+      )}
     </>
   );
 }
+
+/** Set by «شيل» until the page without that unit is on screen. */
+let focusNext = false;
 
 /** On the compare page: takes one unit out of the tray and out of the comparison shown. */
 export function RemoveFromCompare({ owner, unitId, label, rest }: { owner: string; unitId: string; label: string; rest: string[] }) {
@@ -167,6 +174,7 @@ export function RemoveFromCompare({ owner, unitId, label, rest }: { owner: strin
     <button
       type="button"
       onClick={() => {
+        focusNext = true;
         write(owner, snapshot(owner).filter((x) => x !== unitId));
         router.replace(rest.length ? `/sales/compare?u=${rest.join(",")}` : "/sales/compare");
       }}
@@ -178,6 +186,16 @@ export function RemoveFromCompare({ owner, unitId, label, rest }: { owner: strin
       </span>
     </button>
   );
+}
+
+/** After «شيل» its button is gone: the focus goes to what the page now starts with (`target`: an element's id). */
+export function FocusAfterRemove({ target }: { target: string }) {
+  useEffect(() => {
+    if (!focusNext) return;
+    focusNext = false;
+    document.getElementById(target)?.focus();
+  }, [target]);
+  return null;
 }
 
 /** On the compare page: units that left the company's inventory leave the tray too, so they don't hold a place in it. */
@@ -194,16 +212,23 @@ export function DropFromTray({ owner, unitIds }: { owner: string; unitIds: strin
 const cleared = new Set<string>();
 
 /**
- * Once a comparison is made from the tray, the tray starts empty again. Once per comparison: coming back
- * to its page later, or reloading it, must not empty a tray started since.
+ * Once a comparison is made, its units leave the tray. Once per comparison: coming back to its page later
+ * must not touch a tray started since.
  */
-export function ClearTray({ owner, comparisonId }: { owner: string; comparisonId: string }) {
+export function ClearTray({ owner, comparisonId, unitIds }: { owner: string; comparisonId: string; unitIds: string[] }) {
+  const made = unitIds.join(",");
   useEffect(() => {
     if (cleared.has(comparisonId)) return;
     cleared.add(comparisonId);
-    write(owner, []);
-    // Without ?new=1 in the address, which is what asked for this.
-    window.history.replaceState(null, "", window.location.pathname);
-  }, [owner, comparisonId]);
+    const ids = made.split(",");
+    write(owner, snapshot(owner).filter((id) => !ids.includes(id)));
+    // Without ?new=1 in the address, which is what asked for this. A moment later: on a full page load this
+    // runs before Next.js takes over history.replaceState, and the entry would lose the router's own state
+    // (null then keeps it, and the router learns the new address).
+    const path = window.location.pathname;
+    window.setTimeout(() => {
+      if (window.location.pathname === path) window.history.replaceState(null, "", path);
+    }, 0);
+  }, [owner, comparisonId, made]);
   return null;
 }

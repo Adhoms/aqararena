@@ -1,4 +1,4 @@
-import { UNITS_NOUN, countAr, formatDateTimeAr } from "@/lib/format";
+import { UNITS_NOUN, countAr, formatDateTimeAr, isolate } from "@/lib/format";
 import { STAGE_LABELS, type ClientStageValue } from "./clients";
 import type { HoldReleaseReasonValue } from "./holds";
 import { holdOutcome } from "./labels";
@@ -38,8 +38,6 @@ export type ActivityEvent =
 
 /** The text column's size (ClientActivity.text). */
 export const ACTIVITY_TEXT_MAX = 2000;
-/** A unit label or a name inside an Arabic line, isolated (first-strong isolate … pop) so the line reads in order wherever it shows. */
-const isolate = (s: string) => `\u2068${s}\u2069`;
 const on = (s: Subject) => `${isolate(s.unit)} في ${isolate(s.project)}`;
 
 function line(e: ActivityEvent): { kind: ActivityKindValue; text: string } {

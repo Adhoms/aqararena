@@ -7,7 +7,8 @@ import { deriveKey, readSessionToken, signToken } from "@/lib/session-token";
 import { SALES_COOKIE } from "./cookie";
 
 // A signed cookie holding the account id, an expiry and the account's session version.
-// Every request re-reads the account, so disabling it or changing its password signs it out.
+// Every request re-reads the account, so disabling it, changing its password or turning Sales off for
+// its company signs it out.
 
 const SESSION_DAYS = 14;
 
@@ -48,7 +49,7 @@ export type SalesUser = {
   developer: { id: string; nameAr: string; nameEn: string; slug: string };
 };
 
-/** The signed-in, active salesperson with their developer, or null. */
+/** The signed-in, active salesperson with their developer (a company that has Sales), or null. */
 export async function currentSalesAccount(): Promise<SalesUser | null> {
   await connection();
   const key = secret();
@@ -71,10 +72,10 @@ export async function currentSalesAccount(): Promise<SalesUser | null> {
       whatsapp: true,
       email: true,
       mustChangePassword: true,
-      developer: { select: { id: true, nameAr: true, nameEn: true, slug: true } },
+      developer: { select: { id: true, nameAr: true, nameEn: true, slug: true, salesEnabled: true } },
     },
   });
-  if (!account || account.status !== "ACTIVE" || account.sessionVersion !== version) return null;
+  if (!account || account.status !== "ACTIVE" || account.sessionVersion !== version || !account.developer.salesEnabled) return null;
   const { status: _s, sessionVersion: _v, ...user } = account;
   void _s;
   void _v;

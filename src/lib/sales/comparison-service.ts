@@ -119,7 +119,7 @@ export async function createComparison(
   const taken = takenMessage(rows);
   if (taken) return { ok: false, message: taken };
   const account = await db.salesAccount.findFirst({
-    where: { id: me.id, developerId: me.developerId, status: "ACTIVE" },
+    where: { id: me.id, developerId: me.developerId, status: "ACTIVE", developer: { salesEnabled: true } },
     select: { nameAr: true, phone: true, whatsapp: true, email: true, developer: { select: { nameAr: true, logoUrl: true, hotline: true } } },
   });
   if (!account) return { ok: false, message: "حسابك اتوقف. كلّم الشركة" };

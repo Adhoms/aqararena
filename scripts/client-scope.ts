@@ -22,11 +22,12 @@ import { CLIENT_GONE } from "../src/lib/sales/client-lock";
 import { addClientNote, createClient, dueFollowUps, exportClients, listClients, loadClient, transferClient, updateClient, updateClientStatus } from "../src/lib/sales/client-service";
 import { DELETED_CLIENT_NAME, detailsText, phoneKey, statusText, type ClientActor, type ClientStageValue } from "../src/lib/sales/clients";
 import { comparisonRows, createComparison, loadComparison } from "../src/lib/sales/comparison-service";
-import { cancelHold, createHold, releaseExpired, releaseHoldsOfAccount, TX_OPTIONS } from "../src/lib/sales/hold-service";
+import { cancelHold, createHold, releaseExpired, releaseHoldsOfAccount, SALES_OFF, TX_OPTIONS } from "../src/lib/sales/hold-service";
 import { salesPlans } from "../src/lib/sales/inventory";
 import { createOffer, loadOffer, pendingApprovals, recordShare } from "../src/lib/sales/offer-service";
 import { newOfferToken } from "../src/lib/sales/offer-token";
 import { recipientKey } from "../src/lib/sales/recipient-key";
+import { setSalesEnabled } from "../src/lib/sales/sales-switch";
 import { teamActivity } from "../src/lib/sales/team-service";
 
 const HOUR = 3_600_000;
@@ -45,6 +46,7 @@ async function main() {
   refuseRemote();
   const tag = `scope-${Date.now()}`;
   let devY: string | null = null;
+  let devXWas: { id: string; salesEnabled: boolean } | null = null;
   try {
     const units = await db.unit.findMany({
       where: { availability: "AVAILABLE", holds: { none: { status: "ACTIVE" } }, typology: { priceFrom: { not: null }, project: { published: true } } },
@@ -55,7 +57,9 @@ async function main() {
     assert.ok(devX, "no available unit in a published project: run npm run db:seed first");
     const [u1, u2] = units.filter((u) => u.typology.project.developerId === devX).map((u) => u.id);
     assert.ok(u1 && u2, "need two available units of one developer");
-    devY = (await db.developer.create({ data: { slug: tag, nameAr: tag, nameEn: tag }, select: { id: true } })).id;
+    devXWas = await db.developer.findUniqueOrThrow({ where: { id: devX }, select: { id: true, salesEnabled: true } });
+    await db.developer.update({ where: { id: devX }, data: { salesEnabled: true } });
+    devY = (await db.developer.create({ data: { slug: tag, nameAr: tag, nameEn: tag, salesEnabled: true }, select: { id: true } })).id;
     const account = async (developerId: string, suffix: string, role: "AGENT" | "LEAD"): Promise<ClientActor> => {
       const a = await db.salesAccount.create({
         data: { developerId, username: `${tag}-${suffix}`, passwordHash: "x", nameAr: `${tag}-${suffix}`, phone: "01000000000", role, mustChangePassword: false },
@@ -67,6 +71,29 @@ async function main() {
     const agent2 = await account(devX, "a2", "AGENT");
     const lead = await account(devX, "lead", "LEAD");
     const leadY = await account(devY, "leadY", "LEAD");
+
+    // The switch (sales-switch.ts): off, the team's live holds end, everyone is signed out, and no hold,
+    // offer or comparison is made, also by a request that was already past the session check. Another
+    // company's team isn't touched. On again, everything works.
+    const version = async (a: ClientActor) => (await db.salesAccount.findUniqueOrThrow({ where: { id: a.id }, select: { sessionVersion: true } })).sessionVersion;
+    const [before, beforeY] = [await version(agent1), await version(leadY)];
+    assert.equal((await createHold({ account: agent1, unitId: u1, clientNote: null })).ok, true);
+    assert.deepEqual(await setSalesEnabled(devX, false), { ok: true, message: "AqarArena Sales اتوقف للشركة ✓", released: 1 });
+    assert.equal(await db.unitHold.count({ where: { unitId: u1, status: "ACTIVE" } }), 0, "the hold ended with the switch");
+    assert.equal(await version(agent1), before + 1, "signed out everywhere");
+    assert.equal(await version(leadY), beforeY, "another company's team stays signed in");
+    assert.deepEqual(await createHold({ account: agent1, unitId: u1, clientNote: null }), { ok: false, message: SALES_OFF });
+    const planOff = await db.paymentPlan.findFirst({ where: { project: { typologies: { some: { units: { some: { id: u1 } } } } } }, select: { id: true } });
+    assert.ok(planOff, "the unit's project needs a payment plan");
+    const offOffer = await createOffer(agent1, { unitId: u1, planId: planOff.id, client: { new: { name: tag, phone: null, phoneKey: null, email: null } }, discountPct: 0, language: "ar", validityDays: 7 });
+    assert.equal(offOffer.ok ? "" : offOffer.message, "حسابك اتوقف. كلّم الشركة", "no offer while Sales is off");
+    const offCompare = await createComparison(agent1, { unitIds: [u1, u2], clientId: null });
+    assert.equal(offCompare.ok ? "" : offCompare.message, "حسابك اتوقف. كلّم الشركة", "no comparison while Sales is off");
+    assert.equal((await setSalesEnabled("nosuchdeveloperid", false)).ok, false);
+    assert.equal((await setSalesEnabled(devX, true)).ok, true);
+    assert.equal((await createHold({ account: agent1, unitId: u1, clientNote: null })).ok, true, "on again");
+    await db.unitHold.deleteMany({ where: { salesAccountId: agent1.id } });
+
     const due = { stage: "NEW" as const, nextFollowUpAt: new Date(Date.now() - 60_000), notes: null };
     const person = (name: string, phone: string | null, email: string | null = null) => ({ name, phone, phoneKey: phoneKey(phone), email, ...due });
     const create = async (me: ClientActor, p: ReturnType<typeof person>) => {
@@ -292,6 +319,7 @@ async function main() {
     );
   } finally {
     try {
+      if (devXWas) await db.developer.update({ where: { id: devXWas.id }, data: { salesEnabled: devXWas.salesEnabled } });
       if (devY) await db.developer.delete({ where: { id: devY } });
       const accounts = { username: { startsWith: tag } };
       await db.comparison.deleteMany({ where: { salesAccount: accounts } });

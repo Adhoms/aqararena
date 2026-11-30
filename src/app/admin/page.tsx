@@ -118,6 +118,7 @@ export default async function AdminHome() {
               <th>الخط الساخن</th>
               <th>المشروعات</th>
               <th>موثّق</th>
+              <th>Sales</th>
             </tr>
           </thead>
           <tbody>
@@ -132,6 +133,7 @@ export default async function AdminHome() {
                 </td>
                 <td>{d._count.projects}</td>
                 <td>{d.verified ? "✓" : "—"}</td>
+                <td>{d.salesEnabled ? "✓" : "—"}</td>
               </tr>
             ))}
           </tbody>

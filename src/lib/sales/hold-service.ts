@@ -202,6 +202,24 @@ export async function releaseHoldsOfAccount(tx: Tx, salesAccountId: string, now 
   return endHolds(tx, { salesAccountId }, { status: "RELEASED", releaseReason: "ACCOUNT_DISABLED" });
 }
 
+/** When Sales is turned off for a company: releases its whole team's holds. Call it in the transaction that turns it off (sales-switch.ts). */
+export async function releaseHoldsOfCompany(tx: Tx, developerId: string, now = new Date()): Promise<number> {
+  const where = { salesAccount: { developerId } };
+  await releaseExpired(tx, where, now);
+  return endHolds(tx, where, { status: "RELEASED", releaseReason: "ACCOUNT_DISABLED" });
+}
+
+/**
+ * Whether the company still has AqarArena Sales. Ask it after the account's row lock: turning Sales off
+ * locks the accounts too, so whoever waited on that lock reads the new answer here (a separate statement,
+ * which sees what committed meanwhile).
+ */
+export async function salesIsOn(tx: Tx, developerId: string): Promise<boolean> {
+  return (await tx.developer.count({ where: { id: developerId, salesEnabled: true } })) > 0;
+}
+/** What a salesperson whose company no longer has Sales is told. */
+export const SALES_OFF = "AqarArena Sales مش مفعّل لشركتك دلوقتي. كلّم مدير الحساب في شركتك";
+
 const OWN: HoldResult = { ok: false, message: "الوحدة دي محجوزة ليك بالفعل" };
 
 /** Holds `unitId` for the salesperson, for the project's (or developer's) hold hours; optionally for one of their clients. */
@@ -235,6 +253,7 @@ export async function createHold(
         WHERE "id" = ${account.id} AND "developerId" = ${account.developerId} AND "status" = 'ACTIVE'
         FOR SHARE`;
       if (!active.length) return { ok: false, message: "حسابك اتوقف. كلّم الشركة" };
+      if (!(await salesIsOn(tx, account.developerId))) return { ok: false, message: SALES_OFF };
       // 2b. The client it is for, if any: key-share locked first (a team lead deleting the client waits
       //     for this hold; logActivity takes the same lock again), then read through the scope: one this
       //     salesperson may see (scope.ts).

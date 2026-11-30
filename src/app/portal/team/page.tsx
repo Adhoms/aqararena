@@ -32,8 +32,37 @@ function PersonFields({ m }: { m?: Member }) {
   );
 }
 
+/** What a company without AqarArena Sales sees: what it is, who to ask, and that its team is kept. */
+async function SalesOff({ company, developerId }: { company: string; developerId: string }) {
+  const team = await db.salesAccount.count({ where: { developerId } });
+  return (
+    <PortalShell company={company} title="فريق المبيعات" back>
+      <section className="admin-panel flex flex-col items-start gap-3">
+        <h2 className="font-display text-xl">AqarArena Sales مش مفعّل لشركتك</h2>
+        <p className="text-sm text-muted">
+          أداة لفريق مبيعاتك: بحث في المخزون، وحجز مؤقت، وعروض أسعار، ومقارنات، وعملاء. كلّمنا عشان نفعّلها، وبعدها تضيف فريقك من هنا.
+        </p>
+        {team > 0 && (
+          <p className="text-sm">
+            حسابات فريقك ({formatCountAr(team)}) وعملاؤه وعروضه محفوظين، وبيرجعوا زي ما هم أول ما الخدمة تتفعّل. محدش من الفريق يقدر يدخل دلوقتي.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-3">
+          <a href="/ar/contact?kind=REQUEST" target="_blank" rel="noreferrer" className="admin-btn">
+            كلّمنا عن AqarArena Sales
+          </a>
+          <a href="/ar/dev" target="_blank" rel="noreferrer" className="admin-btn-ghost">
+            اعرف أكتر ↗
+          </a>
+        </div>
+      </section>
+    </PortalShell>
+  );
+}
+
 export default async function PortalTeamPage() {
   const me = await requireAccount();
+  if (!me.developer.salesEnabled) return <SalesOff company={me.developer.nameAr} developerId={me.developerId} />;
   const [team, developer] = await Promise.all([
     db.salesAccount.findMany({ where: { developerId: me.developerId }, orderBy: [{ status: "asc" }, { nameAr: "asc" }] }),
     db.developer.findUniqueOrThrow({ where: { id: me.developerId }, select: { holdHours: true, offerValidityDays: true, agentDiscountPct: true, leadDiscountPct: true } }),

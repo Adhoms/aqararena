@@ -19,7 +19,7 @@ import { lockClient } from "./client-lock";
 import { phoneTakenMessage, pickClient } from "./client-service";
 import { DELETED_CLIENT_NAME, type ClientChoice } from "./clients";
 import { isBusy, isClientPhoneClash, isDeadlock, pgCode } from "./hold-errors";
-import { BUSY, limitLockWait, lockUnit, releaseExpired, salesHoldWhere, TX_OPTIONS } from "./hold-service";
+import { BUSY, limitLockWait, lockUnit, releaseExpired, salesHoldWhere, salesIsOn, TX_OPTIONS } from "./hold-service";
 import { unitLabel } from "./labels";
 import { deleteOfferPdfs } from "./offer-blob";
 import { asSnapshot, SNAPSHOT_VERSION, type OfferSnapshot } from "./offer-snapshot";
@@ -138,7 +138,8 @@ async function activeSalesperson(tx: Tx, salesAccountId: string, developerId: st
     SELECT "nameAr", "nameEn", "phone", "whatsapp", "email" FROM "SalesAccount"
     WHERE "id" = ${salesAccountId} AND "developerId" = ${developerId} AND "status" = 'ACTIVE'
     FOR SHARE`;
-  return rows[0] ?? null;
+  // After the lock, as createHold does: turning Sales off for the company locks the accounts too.
+  return rows[0] && (await salesIsOn(tx, developerId)) ? rows[0] : null;
 }
 
 const unitForOffer = {

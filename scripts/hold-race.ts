@@ -30,6 +30,7 @@ async function main() {
   const connect = () => new PrismaClient({ adapter: new PrismaPg({ connectionString: url, max: 1 }) });
   const [a, b] = [connect(), connect()];
   const tag = `race-${Date.now()}`;
+  let turnedOn: string | null = null;
   try {
     const candidates = await a.unit.findMany({
       where: { availability: "AVAILABLE", holds: { none: { status: "ACTIVE" } }, typology: { priceFrom: { not: null }, project: { published: true } } },
@@ -38,6 +39,8 @@ async function main() {
     });
     assert.ok(candidates.length > 0, "no available unit in a published project: run npm run db:seed first");
     const developerId = candidates[0].typology.project.developerId;
+    // Holds need AqarArena Sales on for the company; put back as it was at the end.
+    if ((await a.developer.updateMany({ where: { id: developerId, salesEnabled: false }, data: { salesEnabled: true } })).count) turnedOn = developerId;
     const units = candidates.filter((u) => u.typology.project.developerId === developerId).slice(0, ROUNDS);
     const make = (suffix: string) =>
       a.salesAccount.create({ data: { developerId, username: `${tag}-${suffix}`, passwordHash: "x", nameAr: `${tag}-${suffix}`, phone: "01000000000", mustChangePassword: false } });
@@ -69,6 +72,7 @@ async function main() {
       const accounts = { username: { startsWith: tag } };
       await a.unitHold.deleteMany({ where: { OR: [{ salesAccount: accounts }, { releasedBy: accounts }] } });
       await a.salesAccount.deleteMany({ where: accounts });
+      if (turnedOn) await a.developer.update({ where: { id: turnedOn }, data: { salesEnabled: false } });
     } catch (e) {
       console.error("hold-race: cleanup failed", e);
     }

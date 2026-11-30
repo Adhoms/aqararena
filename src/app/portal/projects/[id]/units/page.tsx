@@ -23,6 +23,7 @@ const dec = (v: { toString(): string } | null | undefined) => (v === null || v =
 // to the sales team at once (within the rules in app/portal/unit-actions.ts).
 export default async function PortalUnitsPage({ params, searchParams }: PageProps<"/portal/projects/[id]/units">) {
   const me = await requireAccount();
+  const salesOn = me.developer.salesEnabled;
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const project = await db.project.findFirst({
     where: { id, developerId: me.developerId },
@@ -91,9 +92,12 @@ export default async function PortalUnitsPage({ params, searchParams }: PageProp
   return (
     <PortalShell company={me.developer.nameAr} title={`المخزون: ${project.nameAr}`} back>
       <section className="admin-panel flex flex-col gap-2 text-sm">
-        <p className="font-medium">التعديلات هنا بتوصل لفريق مبيعاتك على طول</p>
+        <p className="font-medium">{salesOn ? "التعديلات هنا بتوصل لفريق مبيعاتك على طول" : "مخزون الوحدات"}</p>
         <p className="text-muted">
-          حالة الوحدات (متاحة / محجوزة / مباعة) بتظهر لفريق مبيعاتك في AqarArena Sales، مش للزوار على الموقع. حدّث الحالة أول ما وحدة تتباع أو تتحجز. سعر الوحدة مايقدرش يقل عن سعر «يبدأ من» للنموذج، ولتغيير النماذج نفسها أو أسعارها افتح «تعديل» المشروع من الصفحة الرئيسية.
+          {salesOn
+            ? "حالة الوحدات (متاحة / محجوزة / مباعة) بتظهر لفريق مبيعاتك في AqarArena Sales، مش للزوار على الموقع."
+            : "الوحدات مش بتظهر للزوار على الموقع. بتظهر لفريق مبيعاتك لما AqarArena Sales يتفعّل لشركتك."}{" "}
+          حدّث الحالة أول ما وحدة تتباع أو تتحجز. سعر الوحدة مايقدرش يقل عن سعر «يبدأ من» للنموذج، ولتغيير النماذج نفسها أو أسعارها افتح «تعديل» المشروع من الصفحة الرئيسية.
         </p>
         <p>
           متاحة <b>{num(count("AVAILABLE"))}</b>
@@ -203,20 +207,22 @@ export default async function PortalUnitsPage({ params, searchParams }: PageProp
         </>
       )}
 
-      <Panel title="مدة الحجز المؤقت في المشروع ده">
-        <AdminForm action={saveProjectHoldHours}>
-          <input type="hidden" name="projectId" value={project.id} />
-          <TextField
-            name="holdHours"
-            type="number"
-            inputMode="numeric"
-            autoComplete="off"
-            label="عدد الساعات"
-            defaultValue={project.holdHours}
-            hint={`فاضي = مدة الشركة (${countAr(project.developer.holdHours, HOURS_NOUN)}، بتتغيّر من «فريق المبيعات»). من ${num(HOLD_HOURS_MIN)} لـ ${num(HOLD_HOURS_MAX)}. مثلًا قللها يوم الإطلاق عشان الوحدات ماتتركنش. بيسري على الحجوزات الجديدة بس.`}
-          />
-        </AdminForm>
-      </Panel>
+      {salesOn && (
+        <Panel title="مدة الحجز المؤقت في المشروع ده">
+          <AdminForm action={saveProjectHoldHours}>
+            <input type="hidden" name="projectId" value={project.id} />
+            <TextField
+              name="holdHours"
+              type="number"
+              inputMode="numeric"
+              autoComplete="off"
+              label="عدد الساعات"
+              defaultValue={project.holdHours}
+              hint={`فاضي = مدة الشركة (${countAr(project.developer.holdHours, HOURS_NOUN)}، بتتغيّر من «فريق المبيعات»). من ${num(HOLD_HOURS_MIN)} لـ ${num(HOLD_HOURS_MAX)}. مثلًا قللها يوم الإطلاق عشان الوحدات ماتتركنش. بيسري على الحجوزات الجديدة بس.`}
+            />
+          </AdminForm>
+        </Panel>
+      )}
     </PortalShell>
   );
 }

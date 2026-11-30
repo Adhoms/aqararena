@@ -18,6 +18,13 @@ import { readOfferSettings } from "@/lib/sales/offers";
 // in the form's reply, to be handed to the salesperson, who must choose their own at first sign-in.
 // Only the hash is stored; the password is never logged or put in a URL.
 
+/** The signed-in portal account of a company that has AqarArena Sales; without it, the team page says so. */
+async function requireSalesCompany() {
+  const me = await requireAccount();
+  if (!me.developer.salesEnabled) redirect("/portal/team");
+  return me;
+}
+
 const TAKEN: FormState = { ok: false, message: "اسم المستخدم مستخدم", errors: { username: "اختار اسم تاني" } };
 
 /** A sales account that belongs to the signed-in developer, or null. */
@@ -26,7 +33,7 @@ async function ownMember(developerId: string, id: string | null) {
 }
 
 export async function createSalesAccount(_: FormState, data: FormData): Promise<FormState> {
-  const me = await requireAccount();
+  const me = await requireSalesCompany();
   const f = new FormReader(data);
   const values = { ...readSalesPerson(f), role: readSalesRole(f) };
   const username = normalizeUsername(String(data.get("username") ?? ""));
@@ -50,7 +57,7 @@ export async function createSalesAccount(_: FormState, data: FormData): Promise<
 }
 
 export async function updateSalesAccount(_: FormState, data: FormData): Promise<FormState> {
-  const me = await requireAccount();
+  const me = await requireSalesCompany();
   const f = new FormReader(data);
   const member = await ownMember(me.developerId, f.id("id"));
   if (!member) return { ok: false, message: "الحساب ده مش في فريقك" };
@@ -62,7 +69,7 @@ export async function updateSalesAccount(_: FormState, data: FormData): Promise<
 }
 
 export async function resetSalesPassword(_: FormState, data: FormData): Promise<FormState> {
-  const me = await requireAccount();
+  const me = await requireSalesCompany();
   const member = await ownMember(me.developerId, new FormReader(data).id("id"));
   if (!member) return { ok: false, message: "الحساب ده مش في فريقك" };
   const password = generatePassword();
@@ -75,7 +82,7 @@ export async function resetSalesPassword(_: FormState, data: FormData): Promise<
 }
 
 export async function setSalesStatus(data: FormData) {
-  const me = await requireAccount();
+  const me = await requireSalesCompany();
   const member = await ownMember(me.developerId, new FormReader(data).id("id"));
   if (!member) notFound();
   const status = data.get("status") === "ACTIVE" ? "ACTIVE" : "DISABLED";
@@ -90,7 +97,7 @@ export async function setSalesStatus(data: FormData) {
 
 /** How long a salesperson's temporary hold lasts, for the whole company (a project can override it). Applies to new holds. */
 export async function saveHoldHours(_: FormState, data: FormData): Promise<FormState> {
-  const me = await requireAccount();
+  const me = await requireSalesCompany();
   const f = new FormReader(data);
   const holdHours = readHoldHours(f, "holdHours", { required: true });
   if (!f.ok || holdHours === null) return f.result();
@@ -101,7 +108,7 @@ export async function saveHoldHours(_: FormState, data: FormData): Promise<FormS
 
 /** How long offers stay valid by default, and the discount each role may give (spec section 4). Applies to new offers. */
 export async function saveOfferSettings(_: FormState, data: FormData): Promise<FormState> {
-  const me = await requireAccount();
+  const me = await requireSalesCompany();
   const f = new FormReader(data);
   const values = readOfferSettings(f);
   if (!f.ok) return f.result();

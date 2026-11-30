@@ -48,6 +48,7 @@ async function main() {
         aboutAr: d.about.ar,
         aboutEn: d.about.en,
         verified: d.verified,
+        salesEnabled: true, // the demo companies have AqarArena Sales
         hotline: d.contacts.hotline,
         salesPhone: d.contacts.salesPhone,
         whatsapp: d.contacts.whatsapp,

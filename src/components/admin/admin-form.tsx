@@ -16,12 +16,14 @@ export const FormResultContext = createContext<((state: FormState, form: HTMLFor
  * A form wired to a server action. Submits without React's automatic reset, so typed values
  * stay put when validation fails. Field errors are shown next to inputs by name.
  */
-export function AdminForm({ secret = false, ...props }: FormProps) {
+export function AdminForm({ secret = false, startOver = false, onSent, ...props }: FormProps) {
   const [epoch, setEpoch] = useState(0);
-  if (!secret) return <FormBody {...props} />;
+  if (!secret && !startOver && !onSent) return <FormBody {...props} />;
+  const again = () => setEpoch((e) => e + 1);
   // With `secret`, the form starts over (state, message and the value shown once) when its page is
-  // hidden: with cacheComponents a page left behind stays mounted, and so would the password.
-  return <FormBody key={epoch} {...props} onHide={() => setEpoch((e) => e + 1)} />;
+  // hidden: with cacheComponents a page left behind stays mounted, and so would the password. With
+  // `startOver` (or `onSent`) it does so only when what hides the page is a submit that went through.
+  return <FormBody key={epoch} {...props} onHide={secret ? again : undefined} onSent={onSent ?? (startOver ? again : undefined)} />;
 }
 
 type FormProps = {
@@ -32,6 +34,14 @@ type FormProps = {
   className?: string;
   /** The reply carries a value shown once (a temporary password): clear it when the page is hidden. */
   secret?: boolean;
+  /**
+   * For an action that redirects to what it made: the form is empty when the page is opened again, since
+   * the page left behind stays mounted (cacheComponents) with what was typed. A draft that wasn't sent and
+   * a refused one are kept.
+   */
+  startOver?: boolean;
+  /** `startOver` for a form with state of its own above it: called instead, when the sent form's page is left. */
+  onSent?: () => void;
   /** Ask before submitting (a window.confirm), for actions that can't be undone. */
   confirmText?: string;
   /** The submit button's class (default "admin-btn"), e.g. "admin-btn-ghost" for a secondary action. */
@@ -50,7 +60,8 @@ function FormBody({
   submitClassName = "admin-btn",
   pendingLabel = "جارٍ الحفظ…",
   onHide,
-}: Omit<FormProps, "secret"> & { onHide?: () => void }) {
+  onSent,
+}: Omit<FormProps, "secret" | "startOver"> & { onHide?: () => void }) {
   const ref = useRef<HTMLFormElement>(null);
   const report = useContext(FormResultContext);
   const reported = useCallback(
@@ -70,11 +81,20 @@ function FormBody({
   useEffect(() => {
     if (state.secret) shown.current = true;
   }, [state.secret]);
+  // Sent, and no answer came back: the action redirected (an answer, e.g. a refusal, is a new `state`).
+  const sent = useRef(false);
+  useEffect(() => {
+    sent.current = false;
+  }, [state]);
   useLayoutEffect(
     () => () => {
       if (shown.current) {
         shown.current = false;
         onHide?.();
+      }
+      if (sent.current) {
+        sent.current = false;
+        onSent?.();
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -107,6 +127,7 @@ function FormBody({
         e.preventDefault();
         if (confirmText && !window.confirm(confirmText)) return;
         setCopied(false);
+        sent.current = true;
         const data = new FormData(e.currentTarget);
         startTransition(() => dispatch(data));
       }}
@@ -117,7 +138,7 @@ function FormBody({
           {pending ? pendingLabel : submitLabel}
         </button>
         {!report && (
-          <p role="status" aria-live="polite" className={`text-sm ${state.ok ? "text-brand" : "text-red-700 dark:text-red-300"}`}>
+          <p role="status" aria-live="polite" className={`text-sm ${state.ok ? "admin-ok" : "text-red-700 dark:text-red-300"}`}>
             {!pending && state.message}
           </p>
         )}

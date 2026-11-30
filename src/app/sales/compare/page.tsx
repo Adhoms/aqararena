@@ -51,7 +51,7 @@ export default async function SalesComparePage({ searchParams }: PageProps<"/sal
             <h2 id={`link-title-${key}`} tabIndex={-1} className="font-display text-xl">
               رابط للعميل
             </h2>
-            <AdminForm action={createComparisonAction} submitLabel="اعمل رابط المقارنة" pendingLabel="بنجهّز الرابط…" submitClassName="press admin-btn min-h-11 justify-center sm:min-h-0">
+            <AdminForm action={createComparisonAction} startOver submitLabel="اعمل رابط المقارنة" pendingLabel="بنجهّز الرابط…" submitClassName="press admin-btn min-h-11 justify-center sm:min-h-0">
               <input type="hidden" name="units" value={ids.join(",")} />
               <Field name="clientId" id={clientField} label="العميل (اختياري)" hint="لو اخترت عميل، المقارنة وإرسالها بيتسجّلوا في ملفه.">
                 <select id={clientField} name="clientId" defaultValue="" aria-describedby={describedBy(clientField)} className={SALES_INPUT}>

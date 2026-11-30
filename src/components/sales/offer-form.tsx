@@ -41,16 +41,13 @@ function Field({ name, id, label, hint, hintId, children }: { name: string; id: 
  * discount. Under the discount it says at once what the client pays and whether the offer goes out
  * now or waits for a team lead. The service checks all of it again against the database.
  */
-export function OfferForm({
-  unitId,
-  plans,
-  validityDays,
-  limits,
-  role,
-  price,
-  currency,
-  clients,
-}: {
+export function OfferForm(props: OfferFormProps) {
+  const [sent, setSent] = useState(0);
+  // Once an offer went out the form is empty for the next one: the page stays mounted behind (AdminForm startOver).
+  return <OfferFields key={sent} {...props} onSent={() => setSent((n) => n + 1)} />;
+}
+
+type OfferFormProps = {
   unitId: string;
   plans: PlanOption[];
   validityDays: number;
@@ -59,7 +56,19 @@ export function OfferForm({
   price: number;
   currency: Currency;
   clients: ClientOption[];
-}) {
+};
+
+function OfferFields({
+  unitId,
+  plans,
+  validityDays,
+  limits,
+  role,
+  price,
+  currency,
+  clients,
+  onSent,
+}: OfferFormProps & { onSent: () => void }) {
   const ids = useId();
   const [discount, setDiscount] = useState("");
   const [clientId, setClientId] = useState("");
@@ -100,7 +109,7 @@ export function OfferForm({
   const noteClass = { muted: "text-muted", warn: "text-brass-dark", bad: "text-red-700 dark:text-red-300" }[tone];
 
   return (
-    <AdminForm action={createOfferAction} submitLabel="طلّع العرض" pendingLabel="بنجهّز العرض…" submitClassName="press admin-btn min-h-11 justify-center sm:min-h-0">
+    <AdminForm action={createOfferAction} onSent={onSent} submitLabel="طلّع العرض" pendingLabel="بنجهّز العرض…" submitClassName="press admin-btn min-h-11 justify-center sm:min-h-0">
       <input type="hidden" name="unitId" value={unitId} />
 
       <fieldset className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">

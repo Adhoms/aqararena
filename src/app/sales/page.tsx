@@ -73,7 +73,7 @@ export default async function SalesInventoryPage({ searchParams }: PageProps<"/s
   return (
     <SalesShell me={me} title="المخزون">
       {params.password && (
-        <p role="status" className="admin-panel text-brand">
+        <p role="status" className="admin-panel admin-ok">
           تم تغيير كلمة المرور ✓
         </p>
       )}

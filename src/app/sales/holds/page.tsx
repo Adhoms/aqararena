@@ -50,7 +50,7 @@ function HoldItem({
         <span className="text-sm text-muted">
           <bdi dir="ltr">{t.code}</bdi> · {t.nameAr ?? subTypeSingular(t.subType)}
         </span>
-        <span className={`text-sm ${tone === "good" ? "text-brand" : "text-body"}`}>{detail}</span>
+        <span className={`text-sm ${tone === "good" ? "admin-ok" : "text-body"}`}>{detail}</span>
         {(h.client || h.clientNote) && (
           <span className="text-sm break-words text-muted">
             الحجز لـ:{" "}

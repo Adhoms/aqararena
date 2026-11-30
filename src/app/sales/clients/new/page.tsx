@@ -17,7 +17,7 @@ export default async function NewClientPage() {
         <span aria-hidden="true">→</span> {me.role === "LEAD" ? "العملاء" : "عملائي"}
       </Link>
       <section aria-label="بيانات العميل" className="admin-panel flex max-w-3xl flex-col gap-5">
-        <AdminForm action={createClientAction} submitLabel="سجّل العميل" pendingLabel="جارٍ التسجيل…" submitClassName="press admin-btn min-h-11 justify-center sm:min-h-0">
+        <AdminForm action={createClientAction} startOver submitLabel="سجّل العميل" pendingLabel="جارٍ التسجيل…" submitClassName="press admin-btn min-h-11 justify-center sm:min-h-0">
           <ClientDetailsFields prefix="new" />
           <div aria-hidden="true" className="border-t border-divider" />
           <ClientStatusFields prefix="new" />

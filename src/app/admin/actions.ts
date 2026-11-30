@@ -16,6 +16,7 @@ import { recordPriceHistory, restartPriceTracking } from "@/lib/price-history";
 import { findTwinUnit, zoneOfProject } from "@/lib/units";
 import { HOLDS_NOUN, countAr } from "@/lib/format";
 import { releaseHoldsOfUnavailable, releaseHoldsOutOfSales } from "@/lib/sales/hold-service";
+import { deleteOfferPdfs } from "@/lib/sales/offer-blob";
 import { projectLeavesSales } from "@/lib/sales/scope";
 import { PHOTO_GROUPS, SUB_TYPES, ZONE_KINDS } from "@/lib/property";
 
@@ -85,11 +86,20 @@ export async function deleteDeveloper(data: FormData) {
   await requireAdmin();
   const id = new FormReader(data).id("id");
   if (id) {
-    await db.$transaction([
-      // Holds point at sales accounts with ON DELETE RESTRICT; clear them before the cascade removes the accounts.
-      db.unitHold.deleteMany({ where: { salesAccount: { developerId: id } } }),
-      db.developer.delete({ where: { id } }),
-    ]);
+    const pdfs = await db.$transaction(
+      async (tx) => {
+        // Every offer is locked, not only those with a PDF, so one being stored at this moment is either seen
+        // here or not stored at all (offer-pdf.ts stores only on an offer that still exists).
+        const offers = await tx.$queryRaw<{ pdfUrl: string | null }[]>`SELECT "pdfUrl" FROM "SalesOffer" WHERE "developerId" = ${id} ORDER BY "id" FOR UPDATE`;
+        // Holds point at sales accounts with ON DELETE RESTRICT; clear them before the cascade removes the accounts.
+        await tx.unitHold.deleteMany({ where: { salesAccount: { developerId: id } } });
+        await tx.developer.delete({ where: { id } });
+        return offers.map((o) => o.pdfUrl);
+      },
+      { maxWait: 10_000, timeout: 60_000 },
+    );
+    // After the commit: the rows are gone, so a file that can't be deleted is only logged (offer-blob.ts).
+    await deleteOfferPdfs(pdfs);
   }
   published();
   redirect("/admin");

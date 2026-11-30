@@ -81,7 +81,12 @@ export function teamHoldWhere(me: ScopeActor): Prisma.UnitHoldWhereInput {
   return { salesAccount: { developerId: me.developerId } };
 }
 
+/** Every salesperson of `me`'s developer, active or not (the erasure never matches a client by one of their emails). */
+export function teamAccountWhere(me: ScopeActor): Prisma.SalesAccountWhereInput {
+  return { developerId: me.developerId };
+}
+
 /** Who a team lead (`me`) may hand a client to: an active salesperson of the same developer. */
 export function transferTargetWhere(me: ScopeActor): Prisma.SalesAccountWhereInput {
-  return { developerId: me.developerId, status: "ACTIVE" };
+  return { ...teamAccountWhere(me), status: "ACTIVE" };
 }

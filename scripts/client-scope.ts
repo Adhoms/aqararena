@@ -3,7 +3,7 @@
  * change a colleague's client, nobody crosses developers, one client per phone within a developer,
  * holds, offers and comparisons write the client's file, deleting a client erases its name, phone and
  * email from every row (offers renamed «عميل محذوف» and cancelled, snapshots included, older offers with
- * its phone or email and its holds' notes too), and deleting a developer still removes everything in one
+ * its phone, or its email and no other phone, and its holds' notes too), and deleting a developer still removes everything in one
  * cascade. Runs the real services. It refuses any database that isn't on this machine, so it can't touch
  * the live one.
  *
@@ -26,6 +26,7 @@ import { cancelHold, createHold, releaseExpired, releaseHoldsOfAccount, TX_OPTIO
 import { salesPlans } from "../src/lib/sales/inventory";
 import { createOffer, loadOffer, pendingApprovals, recordShare } from "../src/lib/sales/offer-service";
 import { newOfferToken } from "../src/lib/sales/offer-token";
+import { recipientKey } from "../src/lib/sales/recipient-key";
 import { teamActivity } from "../src/lib/sales/team-service";
 
 const HOUR = 3_600_000;
@@ -67,7 +68,7 @@ async function main() {
     const lead = await account(devX, "lead", "LEAD");
     const leadY = await account(devY, "leadY", "LEAD");
     const due = { stage: "NEW" as const, nextFollowUpAt: new Date(Date.now() - 60_000), notes: null };
-    const person = (name: string, phone: string, email: string | null = null) => ({ name, phone, phoneKey: phoneKey(phone), email, ...due });
+    const person = (name: string, phone: string | null, email: string | null = null) => ({ name, phone, phoneKey: phoneKey(phone), email, ...due });
     const create = async (me: ClientActor, p: ReturnType<typeof person>) => {
       const made = await createClient(me, p);
       if (!made.ok) throw new Error(made.message);
@@ -135,7 +136,7 @@ async function main() {
     // The team page: the live hold counts for its holder, and only for that developer's lead.
     const teamRow = async (me: ClientActor) => (await teamActivity(me)).find((r) => r.id === agent2.id);
     assert.deepEqual(await teamActivity(agent1), [], "an agent gets no team figures");
-    assert.deepEqual(await pendingApprovals(agent1), []);
+    assert.deepEqual(await pendingApprovals(agent1), { offers: [], total: 0 });
     assert.equal(await teamRow(leadY), undefined, "nor another developer's lead");
     const figures = await teamRow(lead);
     assert.deepEqual([figures?.offers, figures?.holds, figures?.sales, figures?.live], [0, 1, 0, 1]);
@@ -203,14 +204,40 @@ async function main() {
     };
     const byPhone = await oldOffer({ name: NAME, phone: `+20 ${PHONE.slice(1)}`, email: null });
     const byEmail = await oldOffer({ name: NAME, phone: null, email: EMAIL.toUpperCase() });
+    // Not this client's: the same email with another phone (a couple sharing an address), no phone of its own but
+    // with another client's number, and a name only.
+    const sharedEmail = await oldOffer({ name: `غيره ${tag}`, phone: `012${PHONE.slice(3).split("").reverse().join("")}`, email: EMAIL });
+    const c2Phone = `011${PHONE.slice(3)}`;
+    const c2Offer = await oldOffer({ name: `تاني ${tag}`, phone: c2Phone, email: EMAIL });
     const others = await oldOffer({ name: `غيره ${tag}`, phone: `015${PHONE.slice(3)}`, email: `other-${tag}@else.test` });
     const readOffer = (id: string) =>
       db.salesOffer.findUniqueOrThrow({ where: { id }, select: { clientId: true, clientName: true, clientPhone: true, clientEmail: true, status: true, pdfUrl: true, snapshot: true, sentVia: true } });
-    const othersBefore = await readOffer(others);
+    const kept = [sharedEmail, c2Offer, others];
+    const keptBefore = await Promise.all(kept.map(readOffer));
+    // The counter of the address offers were emailed to, and somebody else's.
+    const [counter, otherCounter] = [recipientKey(EMAIL)!, recipientKey(`other-${tag}@else.test`)!];
+    const resetAt = new Date(Date.now() + HOUR);
+    await db.authThrottle.createMany({ data: [counter, otherCounter].map((key) => ({ key, failures: 1, resetAt })) });
+
+    // An emailed offer puts the address on the offer, never on the client's file.
+    const sent = await createOffer(agent2, offerInput(c2));
+    if (!sent.ok) throw new Error(sent.message);
+    await recordShare(agent2, sent.id, "EMAIL", { email: `sent-${tag}@else.test` });
+    assert.equal((await readOffer(sent.id)).clientEmail, `sent-${tag}@else.test`);
+    assert.equal((await db.client.findUniqueOrThrow({ where: { id: c2 }, select: { email: true } })).email, null);
+
+    // A client typed with a salesperson's own address takes none of the old offers carrying it.
+    const staffEmail = `staff-${tag}@else.test`;
+    await db.salesAccount.update({ where: { id: agent1.id }, data: { email: staffEmail } });
+    const tryOut = await oldOffer({ name: `تجربة ${tag}`, phone: null, email: staffEmail });
+    const tryOutBefore = await readOffer(tryOut);
+    const c4 = await create(agent2, person(`رابع ${tag}`, null, staffEmail));
+    assert.ok((await deleteClient(lead, c4)).ok);
+    assert.deepEqual(await readOffer(tryOut), tryOutBefore, "a salesperson's address matches nothing");
 
     // A lead deletes it: a real erasure (decision 1, revised).
     assert.deepEqual(await deleteClient(lead, c1), { ok: true, message: ERASED_MESSAGE });
-    assert.match(ERASED_MESSAGE, /كملاحظة قبل ملفات العملاء مش بتتمسح/, "it says notes typed on older holds stay");
+    assert.match(ERASED_MESSAGE, /مش بيتمسح: اسم مكتوب كملاحظة على حجز مش مربوط بملفه، وعرض قديم من غير رقمه أو إيميله/, "it says what stays");
     assert.equal(await db.client.count({ where: { id: c1 } }), 0);
     assert.equal(await db.clientActivity.count({ where: { clientId: c1 } }), 0);
     for (const id of [offer.id, byPhone, byEmail]) {
@@ -222,7 +249,9 @@ async function main() {
       );
       assert.deepEqual((snapshot as { client: unknown }).client, { name: DELETED_CLIENT_NAME, phone: null });
     }
-    assert.deepEqual(await readOffer(others), othersBefore, "somebody else's old offer is untouched");
+    for (const [i, id] of kept.entries()) assert.deepEqual(await readOffer(id), keptBefore[i], "somebody else's old offer is untouched");
+    assert.deepEqual((await db.authThrottle.findMany({ where: { key: { in: [counter, otherCounter] } } })).map((r) => r.key), [otherCounter], "its address's counter goes");
+    await db.salesOffer.deleteMany({ where: { id: { in: [sharedEmail, c2Offer] } } });
     assert.deepEqual(await db.unitHold.findUniqueOrThrow({ where: { id: hold.id }, select: { clientId: true, clientNote: true } }), { clientId: null, clientNote: DELETED_CLIENT_NAME });
     assert.equal((await db.comparison.findUniqueOrThrow({ where: { id: comparison.id }, select: { clientId: true } })).clientId, null);
 
@@ -271,6 +300,8 @@ async function main() {
       await db.client.deleteMany({ where: { owner: accounts } });
       await db.clientActivity.deleteMany({ where: { salesAccount: accounts } });
       await db.salesAccount.deleteMany({ where: accounts });
+      const tried = [recipientKey(`${tag}@example.test`), recipientKey(`other-${tag}@else.test`)].flatMap((k) => k ?? []);
+      await db.authThrottle.deleteMany({ where: { key: { in: tried } } });
     } catch (e) {
       console.error("client-scope: cleanup failed", e);
     }

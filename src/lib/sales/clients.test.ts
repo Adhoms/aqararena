@@ -155,6 +155,29 @@ test("an offer from before clients is the erased client's when its phone or emai
   assert.equal(sameClientContact({ phoneKey: null, email: null }, { clientPhone: null, clientEmail: null }), false);
 });
 
+test("an email match counts only when the phones don't say it is someone else", () => {
+  const client = { phoneKey: "201012345678", email: "home@example.com" };
+  // A couple sharing one address: the other phone is another person.
+  assert.equal(sameClientContact(client, { clientPhone: "01199999999", clientEmail: "home@example.com" }), false);
+  // One of the two phones is missing, or can't be read as a number: the email decides.
+  assert.equal(sameClientContact({ ...client, phoneKey: null }, { clientPhone: "01199999999", clientEmail: "home@example.com" }), true);
+  assert.equal(sameClientContact(client, { clientPhone: "12", clientEmail: "home@example.com" }), true);
+});
+
+test("an offer whose number is another client's of the developer is never taken", () => {
+  const known = { otherPhoneKeys: new Set(["201199999999"]), staffEmails: new Set<string>() };
+  const client = { phoneKey: null, email: "home@example.com" };
+  assert.equal(sameClientContact(client, { clientPhone: "01199999999", clientEmail: "home@example.com" }, known), false);
+  assert.equal(sameClientContact(client, { clientPhone: "01188888888", clientEmail: "home@example.com" }, known), true);
+});
+
+test("an email of one of the developer's own salespeople matches nothing", () => {
+  const known = { otherPhoneKeys: new Set<string>(), staffEmails: new Set(["sara@developer.com"]) };
+  const client = { phoneKey: "201012345678", email: " Sara@Developer.com" };
+  assert.equal(sameClientContact(client, { clientPhone: null, clientEmail: "sara@developer.com" }, known), false);
+  assert.equal(sameClientContact(client, { clientPhone: "01012345678", clientEmail: "sara@developer.com" }, known), true, "the phone still does");
+});
+
 test("saving a form opened a while ago writes only what the user changed", () => {
   const was: DetailsText = { name: "أحمد", phone: "01012345678", email: null, notes: "سطر\nتاني" };
   // Nothing changed here; a lead changed the phone meanwhile: it stays the lead's.

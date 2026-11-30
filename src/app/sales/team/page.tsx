@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Panel } from "@/components/admin/fields";
 import { HoldStatus } from "@/components/sales/hold-status";
-import { OfferList } from "@/components/sales/offer-list";
+import { PendingApprovals } from "@/components/sales/pending-approvals";
 import { SalesShell } from "@/components/sales/sales-shell";
 import { HOLDS_NOUN, OFFERS_NOUN, SALES_NOUN, countAr, formatCountAr as num } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/sales/fields";
@@ -32,9 +31,7 @@ export default async function SalesTeamPage() {
     <SalesShell me={me} title="الفريق">
       {/* The result of approving or rejecting, above the lists: the row that ran it leaves the page. */}
       <HoldStatus top>
-        <Panel title={`مستنية موافقتك (${num(pending.length)})`}>
-          {pending.length ? <OfferList offers={pending} decide showOwner /> : <p className="m-0 text-sm text-muted">مفيش عروض مستنية موافقة.</p>}
-        </Panel>
+        <PendingApprovals pending={pending} />
         <section aria-labelledby="team-title" className="admin-panel flex flex-col gap-4">
           <div className="flex flex-col gap-1">
             <h2 id="team-title" className="font-display text-xl">

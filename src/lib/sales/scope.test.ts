@@ -9,6 +9,7 @@ import {
   salesComparisonWhere,
   salesOfferWhere,
   salesUnitWhere,
+  teamAccountWhere,
   teamClientWhere,
   teamHoldWhere,
   transferTargetWhere,
@@ -151,4 +152,5 @@ test("a client goes only to an active salesperson of the same developer", () => 
   assert.deepEqual(targets(leadX), ["a1", "a2"], "a disabled account and another developer's never");
   assert.deepEqual(targets(leadY), ["lY"]);
   assert.deepEqual(transferTargetWhere(leadX), { developerId: "devX", status: "ACTIVE" });
+  assert.deepEqual(teamAccountWhere(leadX), { developerId: "devX" });
 });

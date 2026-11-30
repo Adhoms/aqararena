@@ -2,24 +2,37 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { CLIENT_BUSY, CLIENT_GONE, lockClient } from "./client-lock";
-import { DELETED_CLIENT_NAME, canDeleteClient, sameClientContact, type ClientActor } from "./clients";
+import { DELETED_CLIENT_NAME, canDeleteClient, emailKey, sameClientContact, type ClientActor, type KnownContacts } from "./clients";
 import { isBusy, isDeadlock } from "./hold-errors";
 import { limitLockWait, TX_OPTIONS } from "./hold-service";
-import { cancelOfferTx, deleteOfferPdf } from "./offer-service";
+import { deleteOfferPdfs } from "./offer-blob";
+import { cancelOfferTx } from "./offer-service";
 import { eraseSnapshotClient } from "./offer-snapshot";
-import { salesClientWhere, salesOfferWhere, teamHoldWhere } from "./scope";
+import { recipientKey } from "./recipient-key";
+import { salesClientWhere, salesOfferWhere, teamAccountWhere, teamClientWhere, teamHoldWhere } from "./scope";
 
 // Deleting a client (spec section 9; phase-4 decision 1, revised): the privacy-request path, a real
 // erasure. Its own module because it needs the offer cancel path, and offer-service.ts imports
-// client-service.ts. What it can't reach the privacy policy says: emails and WhatsApp messages already
-// sent, and holds made before clients existed (they carry only a typed note, which can't be matched).
+// client-service.ts. What it can't reach the privacy policy says (src/content/pages.ts): emails and
+// WhatsApp messages already sent, a name typed as a note on a hold not linked to the client, and an offer
+// from before clients existed without the client's phone or email, or with somebody else's phone.
 
 type Result = { ok: boolean; message: string };
 const GONE: Result = { ok: false, message: CLIENT_GONE };
 const BUSY: Result = { ok: false, message: CLIENT_BUSY };
-export const ERASED_MESSAGE = "العميل اتمسح ✓ واسمه ورقمه وإيميله اتشالوا من عروضه وحجوزاته. الحجوزات القديمة اللي اتكتب اسمه عليها كملاحظة قبل ملفات العملاء مش بتتمسح.";
+export const ERASED_MESSAGE =
+  "العميل اتمسح ✓ واسمه ورقمه وإيميله اتشالوا من العروض والحجوزات المربوطة بملفه، والعروض القديمة برقمه، أو بإيميله لو مش عليها رقم مختلف. اللي مش بيتمسح: اسم مكتوب كملاحظة على حجز مش مربوط بملفه، وعرض قديم من غير رقمه أو إيميله، أو عليه رقم حد تاني.";
 
-const offerSelect = { id: true, salesAccountId: true, developerId: true, status: true, clientId: true, snapshot: true } satisfies Prisma.SalesOfferSelect;
+const offerSelect = { id: true, salesAccountId: true, developerId: true, status: true, clientId: true, clientPhone: true, clientEmail: true, snapshot: true } satisfies Prisma.SalesOfferSelect;
+/** A client with several hundred offers takes a few statements for each. */
+const ERASE_TX = { ...TX_OPTIONS, timeout: 120_000 };
+
+/** The developer's other clients' numbers and its salespeople's addresses: an old offer carrying one isn't this client's (sameClientContact). */
+async function knownContacts(tx: Prisma.TransactionClient, lead: ClientActor, clientId: string): Promise<KnownContacts> {
+  const others = await tx.client.findMany({ where: { ...teamClientWhere(lead), NOT: { id: clientId }, phoneKey: { not: null } }, select: { phoneKey: true } });
+  const staff = await tx.salesAccount.findMany({ where: { ...teamAccountWhere(lead), email: { not: null } }, select: { email: true } });
+  return { otherPhoneKeys: new Set(others.flatMap((c) => c.phoneKey ?? [])), staffEmails: new Set(staff.flatMap((a) => emailKey(a.email) ?? [])) };
+}
 
 /** The erasure's transaction: how many offers it erased, or null when there is no such client for `lead`. */
 async function erase(tx: Prisma.TransactionClient, lead: ClientActor, id: string, now: Date, pdfs: string[]): Promise<{ offers: number } | null> {
@@ -30,18 +43,20 @@ async function erase(tx: Prisma.TransactionClient, lead: ClientActor, id: string
   if (!client || !canDeleteClient(lead, client)) return null;
   const scope = salesOfferWhere(lead.developerId);
   // Offers from before clients existed carry no clientId: they are this client's when their phone or
-  // email is the client's (clients.ts sameClientContact), and are erased the same way.
+  // email says so (clients.ts sameClientContact), and are erased the same way.
+  const known = await knownContacts(tx, lead, client.id);
+  const matches = (o: { clientPhone: string | null; clientEmail: string | null }) => sameClientContact(client, o, known);
   const unlinked =
     client.phoneKey || client.email
       ? await tx.salesOffer.findMany({ where: { ...scope, clientId: null, OR: [{ clientPhone: { not: null } }, { clientEmail: { not: null } }] }, select: { id: true, clientPhone: true, clientEmail: true } })
       : [];
-  const matched = unlinked.filter((o) => sameClientContact(client, o)).map((o) => o.id);
   const linked = await tx.salesOffer.findMany({ where: { ...scope, clientId: client.id }, select: { id: true } });
-  const ids = [...new Set([...linked.map((o) => o.id), ...matched])];
-  // Then its offers, locked in id order, and only then read: an offer not linked to the client isn't covered
-  // by the client's lock, so an approval or a share may have changed it a moment ago.
+  const ids = [...new Set([...linked.map((o) => o.id), ...unlinked.filter(matches).map((o) => o.id)])];
+  // Then its offers, locked in id order, and only then read and matched again: an offer not linked to the
+  // client isn't covered by the client's lock, so an approval or a share may have changed it a moment ago.
   if (ids.length) await tx.$queryRaw`SELECT "id" FROM "SalesOffer" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE`;
-  const rows = await tx.salesOffer.findMany({ where: { ...scope, id: { in: ids } }, orderBy: { id: "asc" }, select: offerSelect });
+  const locked = await tx.salesOffer.findMany({ where: { ...scope, id: { in: ids } }, orderBy: { id: "asc" }, select: offerSelect });
+  const rows = locked.filter((o) => o.clientId === client.id || (o.clientId === null && matches(o)));
   for (const offer of rows) {
     if (offer.status !== "CANCELLED") {
       const { count, oldPdf } = await cancelOfferTx(tx, lead, offer, now, { log: false });
@@ -55,13 +70,16 @@ async function erase(tx: Prisma.TransactionClient, lead: ClientActor, id: string
     });
   }
   await tx.unitHold.updateMany({ where: { clientId: client.id, ...teamHoldWhere(lead) }, data: { clientNote: DELETED_CLIENT_NAME } });
+  // The hashed counters of the addresses its offers were emailed to (recipient-key.ts).
+  const recipients = [client.email, ...rows.map((o) => o.clientEmail)].flatMap((email) => recipientKey(email) ?? []);
+  if (recipients.length) await tx.authThrottle.deleteMany({ where: { key: { in: [...new Set(recipients)] } } });
   await tx.client.delete({ where: { id: client.id } });
   return { offers: rows.length };
 }
 
 /**
  * A team lead deletes a client, in one transaction: every offer of the client (linked to it, or made
- * before clients existed with its phone or email) is renamed «عميل محذوف» without phone or email, in
+ * before clients existed with its phone, or its email and no other phone) is renamed «عميل محذوف» without phone or email, in
  * its row and in its snapshot; those still waiting for approval or issued are cancelled through the
  * phase-3 cancel path (cancelOfferTx), and their PDFs deleted after the commit; its holds' notes become
  * «عميل محذوف»; its comparisons only lose the link (their snapshot holds no client data, comparison.ts
@@ -76,7 +94,7 @@ export async function deleteClient(lead: ClientActor, id: string, now = new Date
   for (let attempt = 1; ; attempt++) {
     pdfs = [];
     try {
-      erased = await db.$transaction((tx) => erase(tx, lead, id, now, pdfs), TX_OPTIONS);
+      erased = await db.$transaction((tx) => erase(tx, lead, id, now, pdfs), ERASE_TX);
       break;
     } catch (e) {
       if (attempt === 1 && isDeadlock(e)) continue;
@@ -85,7 +103,7 @@ export async function deleteClient(lead: ClientActor, id: string, now = new Date
     }
   }
   if (!erased) return GONE;
-  for (const url of pdfs) await deleteOfferPdf(url);
+  await deleteOfferPdfs(pdfs);
   // For the record of privacy requests: which client of which company, who, and how much was erased; never who the client was.
   console.info("[client-delete]", { developer: lead.developerId, client: id, by: lead.id, offers: erased.offers, pdfs: pdfs.length });
   return { ok: true, message: ERASED_MESSAGE };

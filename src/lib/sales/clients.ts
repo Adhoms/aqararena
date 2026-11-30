@@ -66,15 +66,30 @@ export function phoneKey(raw: string | null | undefined): string | null {
   return d.length >= 8 && d.length <= 15 ? d : null;
 }
 
+/** An email as compared: trimmed, any case. Null when there is none. */
+export const emailKey = (email: string | null | undefined): string | null => email?.trim().toLowerCase() || null;
+
+/** What else of the developer's the match reads: its other clients' phone keys, and its salespeople's emails (emailKey). */
+export type KnownContacts = { otherPhoneKeys: ReadonlySet<string>; staffEmails: ReadonlySet<string> };
+const NOTHING_KNOWN: KnownContacts = { otherPhoneKeys: new Set(), staffEmails: new Set() };
+
 /**
- * Whether an offer made before clients existed (no clientId) was for this client: its phone is the same
- * number (phoneKey), or its email the same address, ignoring case and spaces around it. The erasure
- * (client-erasure.ts) reaches those offers this way.
+ * Whether an offer made before clients existed (no clientId) was for this client. Its phone is the same
+ * number (phoneKey); or its email is the same address, ignoring case and spaces around it, and nothing says
+ * it is someone else: not two different phone numbers (a couple sharing one address), not a number that is
+ * another client's of the developer, and not an address of one of the developer's own salespeople (typed to
+ * try an offer out). The erasure (client-erasure.ts) reaches those offers this way.
  */
-export function sameClientContact(client: { phoneKey: string | null; email: string | null }, offer: { clientPhone: string | null; clientEmail: string | null }): boolean {
-  if (client.phoneKey && phoneKey(offer.clientPhone) === client.phoneKey) return true;
-  const email = (s: string | null) => s?.trim().toLowerCase() || null;
-  return Boolean(email(client.email)) && email(client.email) === email(offer.clientEmail);
+export function sameClientContact(
+  client: { phoneKey: string | null; email: string | null },
+  offer: { clientPhone: string | null; clientEmail: string | null },
+  known: KnownContacts = NOTHING_KNOWN,
+): boolean {
+  const phone = phoneKey(offer.clientPhone);
+  if (phone && known.otherPhoneKeys.has(phone)) return false;
+  if (phone && client.phoneKey) return phone === client.phoneKey;
+  const email = emailKey(client.email);
+  return email !== null && email === emailKey(offer.clientEmail) && !known.staffEmails.has(email);
 }
 
 /** A client as typed in a form, before it is saved. */

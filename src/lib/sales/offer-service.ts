@@ -1,5 +1,4 @@
 import "server-only";
-import { del } from "@vercel/blob";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { FEDDAN_M2 } from "@/lib/admin/readers";
@@ -22,6 +21,7 @@ import { DELETED_CLIENT_NAME, type ClientChoice } from "./clients";
 import { isBusy, isClientPhoneClash, isDeadlock, pgCode } from "./hold-errors";
 import { BUSY, limitLockWait, lockUnit, releaseExpired, salesHoldWhere, TX_OPTIONS } from "./hold-service";
 import { unitLabel } from "./labels";
+import { deleteOfferPdfs } from "./offer-blob";
 import { asSnapshot, SNAPSHOT_VERSION, type OfferSnapshot } from "./offer-snapshot";
 import { isOfferToken, newOfferToken } from "./offer-token";
 import {
@@ -461,7 +461,7 @@ type CancelFacts = { id: string; salesAccountId: string; developerId: string; st
  * Conditioned on the status read, so a parallel approval is never undone silently. An offer that never
  * went out gets a new token, so its link never opens. The row is locked first, so a PDF stored at the
  * same moment is either seen here or not stored at all (offerPdf stores only on an issued offer); its
- * address is cleared and handed back, for the caller to delete after the commit (deleteOfferPdf).
+ * address is cleared and handed back, for the caller to delete after the commit (offer-blob.ts deleteOfferPdfs).
  * `log: false` writes no client line (the erasure deletes the client's file anyway).
  */
 export async function cancelOfferTx(tx: Tx, actor: OfferActor, offer: CancelFacts, now: Date, { log = true } = {}): Promise<{ count: number; oldPdf: string | null }> {
@@ -478,12 +478,6 @@ export async function cancelOfferTx(tx: Tx, actor: OfferActor, offer: CancelFact
     await logActivity(tx, actor.developerId, [{ clientId: offer.clientId, salesAccountId: actor.id, refId: offer.id, event: { type, unit: snap.unit.label, project: snap.project.nameAr } }]);
   }
   return { count, oldPdf: count ? (row?.pdfUrl ?? null) : null };
-}
-
-/** Deletes a stored offer PDF after the commit. A failure is logged: the blob's name is random and no row points at it any more. */
-export async function deleteOfferPdf(url: string | null): Promise<void> {
-  if (!url || !process.env.BLOB_READ_WRITE_TOKEN) return;
-  await del(url).catch((e) => console.error("[offer-pdf-delete]", e));
 }
 
 /** Cancels an offer (its salesperson or a team lead), or rejects one waiting for approval (a team lead). */
@@ -506,7 +500,7 @@ export async function cancelOffer(actor: OfferActor, offerId: string, now = new 
     throw e;
   }
   if (!result.count) return pending ? DECIDED : { ok: false, message: "العرض ده متلغي بالفعل" };
-  await deleteOfferPdf(result.oldPdf);
+  await deleteOfferPdfs([result.oldPdf]);
   return { ok: true, message: pending && offer.salesAccountId !== actor.id ? "اترفض ✓" : "اتلغى ✓" };
 }
 
@@ -535,14 +529,13 @@ export async function recordShare(me: OfferActor, offerId: string, channel: Shar
       WHERE "id" = ${offer.id} AND "salesAccountId" = ${me.id} AND "developerId" = ${me.developerId}
         AND "status" = 'ISSUED' AND NOT (${channel}::"OfferChannel" = ANY("sentVia"))`;
     if (email) {
-      // The address it was emailed to, on the same conditions: never back onto an offer whose client was
+      // The address it was emailed to, on the offer only (a client's email can match other offers when the
+      // client is erased, so only a typed one counts), on the same conditions: never back onto an offer whose client was
       // erased meanwhile (erasing cancels it and renames it).
       await tx.salesOffer.updateMany({
         where: { id: offer.id, salesAccountId: me.id, developerId: me.developerId, status: "ISSUED", clientName: { not: DELETED_CLIENT_NAME } },
         data: { clientEmail: email },
       });
-      // The client's file gets the address too, if it had none (scoped like every client write).
-      if (offer.clientId) await tx.client.updateMany({ where: { id: offer.clientId, ...salesClientWhere(me), email: null }, data: { email } });
     }
     // Only while the client is still the salesperson's to follow (read under its lock): one handed to a
     // colleague gets no line from them.
@@ -617,17 +610,26 @@ export async function withStates<T extends Pick<ListRow, "status" | "validUntil"
   });
 }
 
-/** The salesperson's latest offers, newest first. */
-export async function myOffers(me: OfferActor, now = new Date(), take = 100): Promise<OfferRow[]> {
-  const rows = await db.salesOffer.findMany({ where: { salesAccountId: me.id, ...salesOfferWhere(me.developerId) }, orderBy: { createdAt: "desc" }, take, select: listSelect });
-  return (await withStates(me.developerId, rows, now)).map(withLink);
+/** How many offers a list shows; `total` says how many there are. */
+export const OFFER_LIST_LIMIT = 100;
+export type OfferPage = { offers: OfferRow[]; total: number };
+
+/** The first `take` offers of `where`, and how many there are (counted only when the list is cut). */
+async function offerPage(developerId: string, where: Prisma.SalesOfferWhereInput, order: "asc" | "desc", now: Date, take: number): Promise<OfferPage> {
+  const rows = await db.salesOffer.findMany({ where, orderBy: [{ createdAt: order }, { id: order }], take, select: listSelect });
+  const total = rows.length < take ? rows.length : await db.salesOffer.count({ where });
+  return { offers: (await withStates(developerId, rows, now)).map(withLink), total: Math.max(total, rows.length) };
 }
 
-/** For a team lead: the team's offers waiting for approval, oldest first. */
-export async function pendingApprovals(lead: OfferActor, now = new Date()): Promise<OfferRow[]> {
-  if (lead.role !== "LEAD") return [];
-  const rows = await db.salesOffer.findMany({ where: { ...salesOfferWhere(lead.developerId), status: "PENDING_APPROVAL" }, orderBy: { createdAt: "asc" }, take: 100, select: listSelect });
-  return (await withStates(lead.developerId, rows, now)).map(withLink);
+/** The salesperson's latest offers, newest first. */
+export function myOffers(me: OfferActor, now = new Date(), take = OFFER_LIST_LIMIT): Promise<OfferPage> {
+  return offerPage(me.developerId, { salesAccountId: me.id, ...salesOfferWhere(me.developerId) }, "desc", now, take);
+}
+
+/** For a team lead: the team's offers waiting for approval, oldest first. Nothing for an agent. */
+export async function pendingApprovals(lead: OfferActor, now = new Date(), take = OFFER_LIST_LIMIT): Promise<OfferPage> {
+  if (lead.role !== "LEAD") return { offers: [], total: 0 };
+  return offerPage(lead.developerId, { ...salesOfferWhere(lead.developerId), status: "PENDING_APPROVAL" }, "asc", now, take);
 }
 
 /** How many of a client's offers their file shows, newest first; `more` says the list is cut. */

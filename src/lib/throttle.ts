@@ -48,6 +48,11 @@ export async function recordFailure(keys: string[]) {
   }
 }
 
+/** Deletes the counters of one kind (a key prefix) whose window has ended: they count for nothing any more. */
+export async function clearExpired(prefix: string) {
+  await db.authThrottle.deleteMany({ where: { key: { startsWith: prefix }, resetAt: { lte: new Date() } } });
+}
+
 /** Forgets the failures after a successful sign-in. */
 export async function clearFailures(keys: string[]) {
   await db.authThrottle.deleteMany({ where: { key: { in: keys } } });

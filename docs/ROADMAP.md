@@ -53,7 +53,6 @@ The goal of each phase is something real users can open.
 - [ ] Before releasing step 4:
   - [ ] **Legal review** of the client-data clauses (privacy section 8, terms section 5, Arabic and English; `src/content/pages.ts`), spec sections 9 and 12
   - [ ] Run `scripts/client-scope.ts` once against a real PostgreSQL on this machine (a Docker `postgres`, migrated and seeded; the script refuses any other host): the local PGlite database runs one transaction at a time, so the client-phone index and the client locks are never raced locally
-- [ ] Known: deleting a developer in the admin removes its clients, offers, holds and comparisons from the database, but not the offers' PDF files from Vercel Blob (deleting a client does). The privacy policy promises only the database
 - [ ] Subscription tiers (Basic / Pro / Enterprise) and featured listings
 
 ## Phase 3: Later

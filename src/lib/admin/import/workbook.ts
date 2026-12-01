@@ -2,7 +2,7 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { db } from "@/lib/db";
 import { FormReader } from "@/lib/admin/form";
-import { readDeveloper, readPaymentPlan, readProject, readTypology, readUnit, FEDDAN_M2 } from "@/lib/admin/readers";
+import { readDeveloper, readPaymentPlan, readProject, readTypology, readUnit, keepLandArea, landFeddanOf } from "@/lib/admin/readers";
 import { formatSteps, stepsOf, toStepRows } from "@/lib/catalog/plan-steps";
 import { matchPlans, type PlanCandidate, type PlanWanted } from "./plan-match";
 import { recordPriceHistory, restartPriceTracking } from "@/lib/price-history";
@@ -519,7 +519,8 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
           delete values.pricesUpdatedAt;
           const relations = { developer: { connect: { id: devId.get(p.devSlug)! } }, area: { connect: { id: p.areaId } } };
           const update = onlyPresent(values, p.present, ["nameAr", "nameEn", "slug", "status", "deliveryDate"]);
-          const was = "currency" in update ? await tx.project.findUnique({ where: { slug: p.slug }, select: { currency: true } }) : null;
+          const was = "currency" in update || "landAreaM2" in update ? await tx.project.findUnique({ where: { slug: p.slug }, select: { currency: true, landAreaM2: true } }) : null;
+          if ("landAreaM2" in update) update.landAreaM2 = keepLandArea(update.landAreaM2, was?.landAreaM2 == null ? null : Number(was.landAreaM2));
           const saved = await tx.project.upsert({
             where: { slug: p.slug },
             create: { ...values, ...relations },
@@ -794,7 +795,7 @@ async function currentData(): Promise<Record<SheetKey, Record<string, unknown>[]
       categories: many(CHOICES.categories, p.categories),
       bookingFee: num(p.bookingFee),
       currency: label(CHOICES.currency, p.currency),
-      landFeddan: p.landAreaM2 ? Math.round((Number(p.landAreaM2) / FEDDAN_M2) * 100) / 100 : null,
+      landFeddan: p.landAreaM2 ? landFeddanOf(Number(p.landAreaM2)) : null,
       footprintPct: num(p.footprintPct),
       unitsCount: p.unitsCount,
       progressPct: p.progressPct,

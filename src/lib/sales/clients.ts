@@ -1,3 +1,4 @@
+import { emailProblem } from "@/lib/email-typo";
 import type { FormReader } from "@/lib/admin/form";
 import { cairoDayEnd, fromCairoLocal, toCairoLocal } from "./cairo-time";
 import { isDialable, normalizePhone } from "./fields";
@@ -112,7 +113,8 @@ export function readClientFields(f: FormReader, n: ClientFieldNames = CLIENT_FIE
   const key = phone ? phoneKey(phone) : null;
   if (phone && (!isDialable(phone) || !key)) f.errors[n.phone] ??= "اكتب رقم موبايل كامل";
   const email = f.text(n.email, { max: 200 });
-  if (email && !EMAIL.test(email)) f.errors[n.email] ??= "بريد إلكتروني غير صالح";
+  const wrong = email && emailProblem(email, EMAIL);
+  if (wrong) f.errors[n.email] ??= wrong;
   return { name, phone, phoneKey: key, email };
 }
 

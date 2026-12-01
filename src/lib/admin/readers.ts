@@ -41,6 +41,18 @@ export function readDeveloper(f: FormReader) {
   };
 }
 
+/** Square metres as the forms and the sheet show them: feddans with two decimals. */
+export const landFeddanOf = (m2: number) => Math.round((m2 / FEDDAN_M2) * 100) / 100;
+const landM2Of = (feddan: number) => Math.round(feddan * FEDDAN_M2 * 100) / 100;
+
+/**
+ * The land area to save: the stored one when the feddans typed are just what it shows as, so a save that
+ * doesn't touch the field doesn't move the area by the rounding. Undefined (not in the sheet) stays so.
+ */
+export function keepLandArea<T extends number | null | undefined>(typed: T, stored: number | null | undefined): T | number {
+  return typeof typed === "number" && stored && typed === landM2Of(landFeddanOf(stored)) ? stored : typed;
+}
+
 export function readProject(f: FormReader) {
   const nameEn = f.requiredText("nameEn", 200);
   const landFeddan = f.number("landFeddan", { min: 0 });
@@ -67,7 +79,7 @@ export function readProject(f: FormReader) {
     // row's update: lib/admin/import/workbook.ts, and a portal draft saved before the setting existed
     // keeps the live one: lib/portal/drafts.ts).
     currency: f.oneOf("currency", CURRENCIES) ?? "EGP",
-    landAreaM2: landFeddan === null ? null : Math.round(landFeddan * FEDDAN_M2 * 100) / 100,
+    landAreaM2: landFeddan === null ? null : landM2Of(landFeddan),
     footprintPct: f.pct("footprintPct"),
     unitsCount: f.int("unitsCount", { min: 0 }),
     amenities: f.many("amenities", AMENITIES),

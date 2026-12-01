@@ -98,6 +98,9 @@ test("the banner over the client's page", () => {
   assert.equal(clientBanner(f, NOW), null);
   assert.equal(clientBanner({ ...f, status: "CANCELLED" }, NOW), "CANCELLED");
   assert.equal(clientBanner({ ...f, unitTaken: true }, NOW), "SOLD");
+  assert.equal(clientBanner({ ...f, unitTaken: true, boughtByClient: true }, NOW), "BOUGHT", "the buyer is not told to ask about another unit");
+  assert.equal(clientBanner({ ...f, boughtByClient: true }, NOW), null, "available again: the offer stands");
+  assert.equal(clientBanner({ ...f, status: "CANCELLED", unitTaken: true, boughtByClient: true }, NOW), "CANCELLED");
   assert.equal(clientBanner({ ...f, validUntil: NOW }, NOW), "EXPIRED");
 });
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SUB_TYPES } from "@/lib/property";
-import { floorLabel, holdOutcome, holdText, holdsLeavingWarning, subTypeLabel, subTypeSingular, unitLabel } from "./labels";
+import { floorLabel, holdOutcome, holdText, holdsLeavingWarning, salesGoneNote, subTypeLabel, subTypeSingular, unitLabel } from "./labels";
 
 test("unit names: building and number", () => {
   assert.equal(unitLabel({ building: "B1", unitNumber: "301" }), "B1 · 301");
@@ -44,4 +44,9 @@ test("an import's hold warning counts the held units leaving Sales", () => {
   assert.match(holdsLeavingWarning(1)!, /هيخرّج من البيع وحدة عليها/);
   assert.match(holdsLeavingWarning(2)!, /وحدتين/);
   assert.match(holdsLeavingWarning(3)!, /٣ وحدات/);
+});
+
+test("the question before deleting units names the sales that go with them", () => {
+  assert.match(salesGoneNote(1), /^ده هيشيل كمان بيعة واحدة في AqarArena Sales/);
+  assert.match(salesGoneNote(3), /٣ بيعات/);
 });

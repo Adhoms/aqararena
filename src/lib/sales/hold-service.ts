@@ -66,6 +66,17 @@ export function projectLiveHoldCount(projectId: string, now = new Date()) {
   return db.unitHold.count({ where: { ...projectHoldWhere(projectId, now), unit: { typology: { projectId } } } });
 }
 
+/** The confirmed sales among a unit's holds. Deleting the unit deletes them too, so they leave the activity page: the delete question says so. */
+export const confirmedSales = { status: "CONVERTED" } as const satisfies Prisma.UnitHoldWhereInput;
+
+/** How many confirmed sales a project's units have, by unit type. */
+export async function projectSalesByType(projectId: string): Promise<Map<string, number>> {
+  const sales = await db.unitHold.findMany({ where: { ...confirmedSales, unit: { typology: { projectId } } }, select: { unit: { select: { typologyId: true } } } });
+  const byType = new Map<string, number>();
+  for (const s of sales) byType.set(s.unit.typologyId, (byType.get(s.unit.typologyId) ?? 0) + 1);
+  return byType;
+}
+
 /** How many of these units have a live hold, for an import's warning before saving. */
 export function liveHoldCount(units: Prisma.UnitWhereInput, now = new Date()) {
   return db.unitHold.count({ where: { ...liveHoldWhere(now), unit: units } });
@@ -381,12 +392,27 @@ export async function convertHold(account: HoldActor, holdId: string, { client =
       );
       if (!converted) return OVER;
       await tx.unit.update({ where: { id: hold.unitId }, data: { availability: "RESERVED" } });
-      return { ok: true, message: "الحجز اتأكد ✓ الوحدة بقت محجوزة" };
+      const won = forSale?.clientId ? await markClientWon(tx, account, forSale.clientId) : false;
+      return { ok: true, message: won ? "الحجز اتأكد ✓ الوحدة بقت محجوزة، ومرحلة العميل بقت «اشترى»" : "الحجز اتأكد ✓ الوحدة بقت محجوزة" };
     }, TX_OPTIONS);
   } catch (e) {
     if (isBusy(e)) return BUSY;
     throw e;
   }
+}
+
+/**
+ * The client a confirmed hold was for bought: its stage becomes «اشترى», with a line on its file. Its next
+ * follow-up stays (the contract is still ahead). False when it was already there, or is gone.
+ */
+async function markClientWon(tx: Tx, account: HoldActor, clientId: string): Promise<boolean> {
+  // Locked first, so the line says the stage it really changed from.
+  if (!(await lockClient(tx, account.developerId, clientId, "NO KEY UPDATE"))) return false;
+  const client = await tx.client.findFirst({ where: { id: clientId, developerId: account.developerId, stage: { not: "WON" } }, select: { stage: true } });
+  if (!client) return false;
+  await tx.client.update({ where: { id: clientId }, data: { stage: "WON" } });
+  await logActivity(tx, account.developerId, [{ clientId, salesAccountId: account.id, event: { type: "STAGE", from: client.stage, to: "WON" } }]);
+  return true;
 }
 
 /** The holder or a team lead cancels: the hold is RELEASED and the unit stays AVAILABLE. */

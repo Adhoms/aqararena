@@ -4,7 +4,7 @@ import { AdminForm } from "@/components/admin/admin-form";
 import { Checkbox, Panel, Row, TextField } from "@/components/admin/fields";
 import { OfferList } from "@/components/sales/offer-list";
 import { SalesShell } from "@/components/sales/sales-shell";
-import { OFFERS_NOUN, countAr } from "@/lib/format";
+import { OFFERS_NOUN, countOneAr } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/sales/fields";
 import { myOffers, offerCounts } from "@/lib/sales/offer-service";
 import { requireSales } from "@/lib/sales/session";
@@ -29,7 +29,7 @@ export default async function SalesMePage() {
             "لسه ماطلّعتش عروض."
           ) : (
             <>
-              طلّعت {countAr(counts.total, OFFERS_NOUN)}، {counts.recent === 0 ? "مفيش منهم حاجة" : `منهم ${countAr(counts.recent, OFFERS_NOUN)}`} في آخر ٣٠ يوم.
+              طلّعت {countOneAr(counts.total, OFFERS_NOUN)}، {counts.recent === 0 ? "مفيش منهم حاجة" : `منهم ${countOneAr(counts.recent, OFFERS_NOUN)}`} في آخر ٣٠ يوم.
             </>
           )}
         </p>

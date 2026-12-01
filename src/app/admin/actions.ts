@@ -10,7 +10,7 @@ import { FormReader, type FormState } from "@/lib/admin/form";
 import { MEDIA_KINDS } from "@/lib/admin/labels";
 import { deleteIfUnused } from "@/lib/admin/blob";
 import { clearFailures, clientIp, lockedMessage, lockedMinutes, recordFailure } from "@/lib/throttle";
-import { readDeveloper, readPaymentPlan, readProject, readTypology, readUnit } from "@/lib/admin/readers";
+import { keepLandArea, readDeveloper, readPaymentPlan, readProject, readTypology, readUnit } from "@/lib/admin/readers";
 import { toStepRows } from "@/lib/catalog/plan-steps";
 import { recordPriceHistory, restartPriceTracking } from "@/lib/price-history";
 import { isTypePlan } from "@/lib/type-plans";
@@ -169,8 +169,9 @@ export async function saveProject(_: FormState, data: FormData): Promise<FormSta
   try {
     if (id) {
       released = await db.$transaction(async (tx) => {
-        const before = await tx.project.findUnique({ where: { id }, select: { developerId: true, published: true, currency: true } });
-        await tx.project.update({ where: { id }, data: { ...values, ...relations } });
+        const before = await tx.project.findUnique({ where: { id }, select: { developerId: true, published: true, currency: true, landAreaM2: true } });
+        const landAreaM2 = keepLandArea(values.landAreaM2, before?.landAreaM2 == null ? null : Number(before.landAreaM2));
+        await tx.project.update({ where: { id }, data: { ...values, landAreaM2, ...relations } });
         // Prices in another currency: the price history and the alert figures start again.
         if (before && before.currency !== values.currency) await restartPriceTracking([id], tx);
         // Moved to another developer or unpublished: its units leave that developer's Sales, and lose their holds.

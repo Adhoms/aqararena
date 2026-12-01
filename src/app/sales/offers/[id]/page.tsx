@@ -80,7 +80,7 @@ export default async function SalesOfferPage({ params }: PageProps<"/sales/offer
       ? offer.state === "EXPIRED"
         ? "صلاحية العرض ده انتهت، فمبقاش ينفع يتبعت."
         : offer.state === "UNIT_TAKEN"
-          ? "الوحدة اتباعت أو اتحجزت لزميل، فالعرض مبقاش ينفع يتبعت."
+          ? "الوحدة اتباعت أو اتحجزت، فالعرض مبقاش ينفع يتبعت."
           : null
       : null;
   const message =

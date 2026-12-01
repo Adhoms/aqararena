@@ -7,7 +7,8 @@ import { options } from "@/lib/admin/labels";
 import { CURRENCY_NAMES_AR, UNITS_NOUN, countAr, moneyAr } from "@/lib/format";
 import { formatSteps, stepsOf } from "@/lib/catalog/plan-steps";
 import type { Currency } from "@/lib/property";
-import { holdText, type HoldBadge } from "@/lib/sales/labels";
+import { holdText, salesGoneNote, type HoldBadge } from "@/lib/sales/labels";
+import { AddDetails } from "./add-details";
 import { AdminForm, DeleteButton } from "./admin-form";
 import { HoldConfirm } from "./hold-confirm";
 import { ScheduleField } from "./schedule-field";
@@ -36,6 +37,7 @@ function PartList<T extends { id: string }>({
   empty,
   extra,
   id,
+  deleteText,
 }: {
   projectId: string;
   part: Part;
@@ -49,6 +51,8 @@ function PartList<T extends { id: string }>({
   /** Shown above the saved rows (e.g. the bulk upload box). */
   extra?: ReactNode;
   id: string;
+  /** The question before deleting an item (default: the button's own). */
+  deleteText?: (item: T) => string | undefined;
 }) {
   return (
     <Panel title={`${title} (${items.length})`} id={id}>
@@ -67,19 +71,16 @@ function PartList<T extends { id: string }>({
               {fields(item)}
             </AdminForm>
             <div className="mt-3 flex justify-end">
-              <DeleteButton action={deleteProjectPart} fields={{ id: item.id, projectId, part }} />
+              <DeleteButton action={deleteProjectPart} fields={{ id: item.id, projectId, part }} confirmText={deleteText?.(item)} />
             </div>
           </details>
         ))}
-        <details className="admin-item border-dashed" open={items.length === 0}>
-          <summary>
-            <span className="font-medium text-link">+ {addLabel}</span>
-          </summary>
+        <AddDetails startOpen={items.length === 0} label={addLabel}>
           <AdminForm action={action} submitLabel="إضافة" resetOnSuccess>
             <input type="hidden" name="projectId" value={projectId} />
             {fields()}
           </AdminForm>
-        </details>
+        </AddDetails>
       </div>
     </Panel>
   );
@@ -87,7 +88,10 @@ function PartList<T extends { id: string }>({
 
 // ─── Unit types ─────────────────────────────────────────────────────────
 
-export function TypologyList({ projectId, items, currency }: { projectId: string; items: Typology[]; currency: Currency }) {
+/** With how many of the type's units have a confirmed AqarArena Sales sale (hold-service.ts confirmedSales). */
+type SoldTypology = Typology & { sales: number };
+
+export function TypologyList({ projectId, items, currency }: { projectId: string; items: SoldTypology[]; currency: Currency }) {
   return (
     <PartList
       id="typologies"
@@ -97,6 +101,7 @@ export function TypologyList({ projectId, items, currency }: { projectId: string
       addLabel="إضافة نموذج"
       items={items}
       action={saveTypology}
+      deleteText={(t) => (t.sales ? `حذف النموذج ${t.code} ووحداته نهائي؟ ${salesGoneNote(t.sales)}` : undefined)}
       empty={<p className="text-sm text-red-700">أضف نموذجًا واحدًا على الأقل بسعر حتى يظهر المشروع على الموقع.</p>}
       summary={(t) => (
         <>
@@ -136,7 +141,7 @@ export function TypologyList({ projectId, items, currency }: { projectId: string
 // ─── Units ──────────────────────────────────────────────────────────────
 
 /** A unit with its live AqarArena Sales hold, if any. */
-type HeldUnit = Unit & { holds: HoldBadge[] };
+type HeldUnit = Unit & { holds: HoldBadge[]; _count: { holds: number } };
 
 const AVAILABILITY_BADGE = { AVAILABLE: "admin-badge", RESERVED: "admin-badge-off", SOLD: "admin-badge-off" } as const;
 
@@ -152,6 +157,7 @@ export function UnitList({
   typologies,
   editing,
   heldTotal = 0,
+  soldTotal = 0,
   currency,
   zones,
 }: {
@@ -164,6 +170,8 @@ export function UnitList({
   editing?: HeldUnit | null;
   /** How many live holds the project's units have in all (the list shows only the first units). */
   heldTotal?: number;
+  /** Confirmed AqarArena Sales sales on the project's units: deleting the units takes them off the activity page. */
+  soldTotal?: number;
   currency: Currency;
   /** The project's master-plan zones, a unit's place on the plan. */
   zones: MasterPlanZone[];
@@ -175,6 +183,7 @@ export function UnitList({
   const page = `/admin/projects/${projectId}`;
   const name = (u: Unit) => [u.building, u.unitNumber].filter(Boolean).join(" · ");
   const editingHold = editing ? holdText(editing.holds[0]) : undefined;
+  const editingSales = editing?._count.holds ?? 0;
   const fields = (u?: Unit) => (
     <>
       <Row cols={4}>
@@ -217,7 +226,7 @@ export function UnitList({
               action={deleteProjectUnits}
               fields={{ id: projectId }}
               label="حذف كل الوحدات"
-              confirmText={`حذف كل وحدات المشروع (${total})؟${heldTotal ? ` فيه ${countAr(heldTotal, UNITS_NOUN)} عليها حجز مؤقت في AqarArena Sales، والحجوزات دي هتتشال مع الوحدات.` : ""}`}
+              confirmText={`حذف كل وحدات المشروع (${total})؟${heldTotal ? ` فيه ${countAr(heldTotal, UNITS_NOUN)} عليها حجز مؤقت في AqarArena Sales، والحجوزات دي هتتشال مع الوحدات.` : ""}${soldTotal ? ` ${salesGoneNote(soldTotal)}` : ""}`}
             />
           )}
         </div>
@@ -246,7 +255,11 @@ export function UnitList({
               <DeleteButton
                 action={deleteProjectPart}
                 fields={{ id: editing.id, projectId, part: "unit" }}
-                confirmText={editingHold ? `الوحدة دي محجوزة مؤقتًا لـ ${editingHold} في AqarArena Sales. لو اتحذفت، الحجز اللي عليها هيتشال معاها. تحذفها؟` : undefined}
+                confirmText={
+                  editingHold || editingSales
+                    ? `${editingHold ? `الوحدة دي محجوزة مؤقتًا لـ ${editingHold} في AqarArena Sales. لو اتحذفت، الحجز اللي عليها هيتشال معاها. ` : ""}${editingSales ? `${salesGoneNote(editingSales)} ` : ""}تحذفها نهائي؟`
+                    : undefined
+                }
               />
             </div>
           </details>
@@ -297,15 +310,12 @@ export function UnitList({
           </div>
         )}
 
-        <details className="admin-item border-dashed" open={total === 0}>
-          <summary>
-            <span className="font-medium text-link">+ إضافة وحدة</span>
-          </summary>
+        <AddDetails startOpen={total === 0} label="إضافة وحدة">
           <AdminForm action={saveUnit} submitLabel="إضافة" resetOnSuccess>
             <input type="hidden" name="projectId" value={projectId} />
             {fields()}
           </AdminForm>
-        </details>
+        </AddDetails>
       </div>
     </Panel>
   );

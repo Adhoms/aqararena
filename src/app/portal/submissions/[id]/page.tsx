@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireAccount } from "@/lib/portal/session";
 import { parseProfileDraft, parseProjectDraft } from "@/lib/portal/drafts";
+import { DeleteButton } from "@/components/admin/admin-form";
 import { PortalShell } from "@/components/portal/portal-shell";
 import { SubmissionStatusBadge } from "@/components/portal/status-badge";
 import { ProfileEditor, ProjectEditor } from "@/components/portal/editor";
@@ -28,12 +29,12 @@ export default async function SubmissionPage({ params }: PageProps<"/portal/subm
         <div className="flex flex-wrap items-center gap-2">
           <SubmissionStatusBadge status={sub.status} />
           {editable && (
-            <form action={discardSubmission}>
-              <input type="hidden" name="id" value={sub.id} />
-              <button type="submit" className="admin-btn-danger">
-                {sub.projectId || isProfile ? "إلغاء التعديلات" : "حذف المسودة"}
-              </button>
-            </form>
+            <DeleteButton
+              action={discardSubmission}
+              fields={{ id: sub.id }}
+              label={sub.projectId || isProfile ? "إلغاء التعديلات" : "حذف المسودة"}
+              confirmText={sub.projectId || isProfile ? "تلغي التعديلات دي نهائي؟ اللي على الموقع هيفضل زي ما هو." : "تحذف المسودة دي بكل بياناتها وصورها نهائي؟"}
+            />
           )}
         </div>
       }

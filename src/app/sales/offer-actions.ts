@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { emailEnabled, sendEmail } from "@/lib/email";
+import { emailProblem } from "@/lib/email-typo";
 import { FormReader, type FormState } from "@/lib/admin/form";
 import { fill } from "@/lib/format";
 import { clearExpired, withinRate } from "@/lib/throttle";
@@ -104,7 +105,8 @@ export async function emailOfferAction(_: FormState, data: FormData): Promise<Fo
   const f = new FormReader(data);
   const id = f.id("offerId");
   const to = f.text("email", { required: true, max: 200 });
-  if (to && !EMAIL.test(to)) f.errors.email = "بريد إلكتروني غير صالح";
+  const wrong = to && emailProblem(to, EMAIL);
+  if (wrong) f.errors.email = wrong;
   if (!f.ok || !to) return f.result("اكتب إيميل العميل");
   if (!id) return GONE;
   // Its state now: only the salesperson's own issued offer, valid or only re-priced, goes out.

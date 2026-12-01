@@ -127,7 +127,11 @@ function toProject(p: ProjectRow): Project {
     masterPlanUrl: p.masterPlanUrl ?? p.media.find((m) => m.kind === "MASTER_PLAN")?.url,
     floorPlans: p.media
       .filter((m) => m.kind === "FLOOR_PLAN_2D" || m.kind === "LAYOUT_SKETCH")
-      .map((m) => ({ url: m.url, caption: text(m.captionAr, m.captionEn) })),
+      .map((m) => {
+        // A plan of one unit type says which, when the developer wrote no caption.
+        const code = m.typologyId ? p.typologies.find((t) => t.id === m.typologyId)?.code : undefined;
+        return { url: m.url, caption: code && !m.captionAr && !m.captionEn ? { ar: `نموذج ${code}`, en: `Type ${code}` } : text(m.captionAr, m.captionEn) };
+      }),
     distances: p.distances.map((d) => ({ place: text(d.placeAr, d.placeEn), minutes: d.minutes })),
     isFeatured: p.isFeatured,
     pricesUpdated: p.pricesUpdatedAt?.toISOString().slice(0, 10),

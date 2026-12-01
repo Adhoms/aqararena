@@ -14,6 +14,7 @@ import {
   planSteps,
   type SchedulePlan,
 } from "@/lib/catalog/schedule";
+import { plansOfUnit } from "@/lib/type-plans";
 import { logActivity } from "./activity-log";
 import { lockClient } from "./client-lock";
 import { phoneTakenMessage, pickClient } from "./client-service";
@@ -169,7 +170,7 @@ const unitForOffer = {
       bedrooms: true,
       bathrooms: true,
       priceFrom: true,
-      media: { where: { kind: "FLOOR_PLAN_2D" }, orderBy: { sortOrder: "asc" }, select: { url: true } },
+      media: { where: { kind: { in: ["FLOOR_PLAN_2D", "LAYOUT_SKETCH"] } }, orderBy: [{ kind: "asc" }, { sortOrder: "asc" }], select: { url: true } },
       project: {
         select: {
           id: true,
@@ -187,7 +188,7 @@ const unitForOffer = {
           masterPlanUrl: true,
           area: { select: { nameAr: true, nameEn: true } },
           developer: { select: { nameAr: true, nameEn: true, logoUrl: true, hotline: true, website: true, agentDiscountPct: true, leadDiscountPct: true } },
-          media: { where: { kind: { in: ["IMAGE", "MASTER_PLAN", "FLOOR_PLAN_2D"] } }, orderBy: { sortOrder: "asc" }, select: { kind: true, group: true, url: true } },
+          media: { where: { kind: { in: ["IMAGE", "MASTER_PLAN", "FLOOR_PLAN_2D"] } }, orderBy: { sortOrder: "asc" }, select: { kind: true, group: true, url: true, typologyId: true } },
         },
       },
     },
@@ -216,7 +217,9 @@ function buildSnapshot(unit: OfferUnit, plan: PlanRow, salesperson: OfferSnapsho
   const listPrice = listPriceOf(unit);
   const price = payablePrice(listPrice, terms, input.discountPct);
   const photo = p.media.find((m) => m.kind === "IMAGE" && m.group === "EXTERIOR") ?? p.media.find((m) => m.kind === "IMAGE");
-  const projectPlans = p.media.filter((m) => m.kind === "FLOOR_PLAN_2D").map((m) => m.url);
+  // The type's own plan as a picture; without one, a plan of the whole project (never another type's), which the sheet doesn't call this model's.
+  const typePlan = t.media.map((m) => m.url).find(notPdf);
+  const anyPlan = t.media.length ? undefined : plansOfUnit([], p.media.filter((m) => m.kind === "FLOOR_PLAN_2D")).plans.map((m) => m.url).find(notPdf);
   const z = unit.zone;
   return {
     v: SNAPSHOT_VERSION,
@@ -256,7 +259,8 @@ function buildSnapshot(unit: OfferUnit, plan: PlanRow, salesperson: OfferSnapsho
       terraceM2: dec(t.terraceM2),
       bedrooms: t.bedrooms,
       bathrooms: t.bathrooms,
-      floorPlan: t.media.map((m) => m.url).find(notPdf) ?? projectPlans.find(notPdf) ?? null,
+      floorPlan: typePlan ?? anyPlan ?? null,
+      floorPlanOfType: typePlan !== undefined,
     },
     plan: {
       nameAr: plan.nameAr,

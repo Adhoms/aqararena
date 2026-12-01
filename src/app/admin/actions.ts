@@ -13,6 +13,7 @@ import { clearFailures, clientIp, lockedMessage, lockedMinutes, recordFailure } 
 import { readDeveloper, readPaymentPlan, readProject, readTypology, readUnit } from "@/lib/admin/readers";
 import { toStepRows } from "@/lib/catalog/plan-steps";
 import { recordPriceHistory, restartPriceTracking } from "@/lib/price-history";
+import { isTypePlan } from "@/lib/type-plans";
 import { findTwinUnit, zoneOfProject } from "@/lib/units";
 import { HOLDS_NOUN, countAr } from "@/lib/format";
 import { releaseHoldsOfUnavailable, releaseHoldsOutOfSales } from "@/lib/sales/hold-service";
@@ -310,6 +311,8 @@ export async function saveZone(_: FormState, data: FormData): Promise<FormState>
 
 // ─── Media ──────────────────────────────────────────────────────────────
 
+const typeOfProject = (id: string, projectId: string) => db.typology.findFirst({ where: { id, projectId }, select: { id: true } });
+
 export async function saveMedia(_: FormState, data: FormData): Promise<FormState> {
   await requireAdmin();
   const f = new FormReader(data);
@@ -325,7 +328,10 @@ export async function saveMedia(_: FormState, data: FormData): Promise<FormState
     captionAr: f.text("captionAr", { max: 300 }),
     captionEn: f.text("captionEn", { max: 300 }),
     sortOrder: f.int("sortOrder") ?? 0,
+    // Only a floor plan or a layout sketch belongs to a unit type, and only to one of this project's.
+    typologyId: isTypePlan(kind) ? f.id("typologyId") : null,
   };
+  if (values.typologyId && projectId && !(await typeOfProject(values.typologyId, projectId))) f.errors.typologyId = "النموذج ده مش في المشروع";
   if (!f.ok || !projectId) return f.result();
   if (id) await db.media.update({ where: { id, projectId }, data: values });
   else await db.media.create({ data: { ...values, projectId } });
@@ -338,6 +344,8 @@ export async function addMediaBatch(input: {
   projectId: string;
   kind: string;
   group: string | null;
+  /** The unit type all the files belong to (floor plans and layout sketches only). */
+  typologyId: string | null;
   items: { url: string; width?: number; height?: number }[];
 }): Promise<FormState> {
   await requireAdmin();
@@ -349,6 +357,8 @@ export async function addMediaBatch(input: {
 
   const project = await db.project.findUnique({ where: { id: input.projectId }, select: { id: true } });
   if (!project) return { ok: false, message: "المشروع غير موجود" };
+  const typologyId = isTypePlan(kind) && typeof input.typologyId === "string" && input.typologyId ? input.typologyId : null;
+  if (typologyId && !(await typeOfProject(typologyId, project.id))) return { ok: false, message: "النموذج ده مش في المشروع" };
   const last = await db.media.aggregate({ where: { projectId: project.id, kind }, _max: { sortOrder: true } });
   const start = (last._max.sortOrder ?? -1) + 1;
   const size = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n > 0 && n < 100000 ? n : null);
@@ -356,6 +366,7 @@ export async function addMediaBatch(input: {
   await db.media.createMany({
     data: items.map((i, n) => ({
       projectId: project.id,
+      typologyId,
       kind,
       group,
       url: i.url,
@@ -406,8 +417,11 @@ export async function deleteProjectPart(data: FormData) {
   const projectId = f.id("projectId");
   const part = data.get("part");
   if (!id || !projectId || typeof part !== "string" || !(part in PARTS)) return;
+  // A unit type's own plans go with it (the database cascades): their files too, once nothing points to them.
+  const plans = part === "typology" ? await db.media.findMany({ where: { typologyId: id, projectId }, select: { url: true } }) : [];
   const removed = await PARTS[part as keyof typeof PARTS](id, projectId);
   if (part === "media" && "url" in removed) await deleteIfUnused([removed.url]);
+  if (plans.length) await deleteIfUnused(plans.map((m) => m.url));
   if (part === "typology" || part === "plan") await touchPrices(projectId);
   published();
 }

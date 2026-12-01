@@ -9,6 +9,8 @@ export type MediaItem = {
   url: string;
   captionAr: string;
   captionEn: string;
+  /** The code of the unit type a floor plan belongs to; "" for the whole project. Undefined in a draft saved before this: the live file keeps its type. */
+  typologyCode?: string;
   width?: number;
   height?: number;
 };

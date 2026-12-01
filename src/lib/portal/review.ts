@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { Fields, ProfileDraft, ProjectDraft } from "./draft-types";
 import { draftFromDeveloper, draftFromProject, projectInclude } from "./drafts";
+import { isTypePlan } from "@/lib/type-plans";
 import { matchTypologies } from "./match-typologies";
 import { ALL_PROFILE_FIELDS, ALL_PROJECT_FIELDS, DISTANCE_FIELDS, PLAN_FIELDS, PORTAL_MEDIA_KINDS, PORTAL_PHOTO_GROUPS, TYPOLOGY_FIELDS, type FieldDef } from "./fields";
 
@@ -101,7 +102,27 @@ export async function projectReview(projectId: string | null, draft: ProjectDraf
     kept: afterUrls.filter((u) => beforeUrls.has(u)),
     removed: [...beforeUrls].filter((u) => !afterUrls.includes(u)),
   };
-  const labels = new Map(draft.media.map((m) => [m.url, [PORTAL_MEDIA_KINDS.find((k) => k.value === m.kind)?.label, PORTAL_PHOTO_GROUPS.find((g) => g.value === m.group)?.label].filter(Boolean).join(" · ")]));
+  const typeOf = (m: { kind: string; typologyCode?: string }) => (isTypePlan(m.kind) && m.typologyCode ? `نموذج ${m.typologyCode}` : "");
+  const labels = new Map(
+    [...(before?.media ?? []), ...draft.media].map((m) => [
+      m.url,
+      [PORTAL_MEDIA_KINDS.find((k) => k.value === m.kind)?.label, PORTAL_PHOTO_GROUPS.find((g) => g.value === m.group)?.label, typeOf(m)].filter(Boolean).join(" · "),
+    ]),
+  );
+  // Plans already on the site that move to another type. A draft saved before types were set on files changes none.
+  const was = new Map((before?.media ?? []).map((m) => [m.url, m]));
+  const liveCode = new Map((before?.typologies ?? []).map((t) => [String(t.code ?? "").trim().toLowerCase(), t.liveId]));
+  const draftCode = new Map(draft.typologies.map((t) => [String(t.code ?? "").trim().toLowerCase(), t.liveId || undefined]));
+  /** The type behind a code, so a type that was only renamed isn't a move. */
+  const same = (a: string, b: string) => a === b || (liveCode.get(a) !== undefined && liveCode.get(a) === draftCode.get(b));
+  const moved = draft.media.flatMap((m) => {
+    const b = was.get(m.url);
+    if (!b || m.typologyCode === undefined) return [];
+    const [from, to] = [isTypePlan(b.kind) ? (b.typologyCode ?? "") : "", isTypePlan(m.kind) ? m.typologyCode : ""];
+    if (same(from.trim().toLowerCase(), to.trim().toLowerCase())) return [];
+    return [{ label: m.captionAr || decodeURIComponent(m.url.split("/").pop() ?? "").slice(0, 60) || "مسقط", before: from ? `نموذج ${from}` : "المشروع كله", after: to ? `نموذج ${to}` : "المشروع كله", changed: true }];
+  });
+  if (moved.length) sections.push({ title: "مساقط اتغيّر نموذجها", rows: moved });
   if (draft.project.masterPlanUrl) labels.set(String(draft.project.masterPlanUrl), "الماستر بلان");
 
   // Live unit types the draft drops, with how many units go with them.

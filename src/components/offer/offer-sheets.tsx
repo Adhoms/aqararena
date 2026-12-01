@@ -159,7 +159,13 @@ export function UnitSheet({ ctx }: { ctx: OfferCtx }) {
           {/* eslint-disable-next-line @next/next/no-img-element -- uploaded floor plan; lazy on screen, loaded before printing */}
           <img src={u.floorPlan} alt={c.unit.floorPlan} loading="lazy" className="pic-edge max-h-[70vh] min-h-0 w-full flex-1 rounded-[0.8cqw] object-contain md:max-h-none" />
           <figcaption className="t-xs text-muted">
-            {c.unit.floorPlan} · <Ltr>{u.typeCode}</Ltr>
+            {u.floorPlanOfType ? (
+              <>
+                {c.unit.floorPlan} · <Ltr>{u.typeCode}</Ltr>
+              </>
+            ) : (
+              c.unit.projectPlan
+            )}
           </figcaption>
         </figure>
       )}

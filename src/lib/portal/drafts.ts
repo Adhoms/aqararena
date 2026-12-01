@@ -9,6 +9,7 @@ import { recordPriceHistory, restartPriceTracking } from "@/lib/price-history";
 import { releaseHoldsOutOfSales } from "@/lib/sales/hold-service";
 import { matchTypologies } from "./match-typologies";
 import { PHOTO_GROUPS } from "@/lib/property";
+import { isTypePlan } from "@/lib/type-plans";
 import { LIMITS, type DraftErrors, type Fields, type MediaItem, type ProfileDraft, type ProjectDraft } from "./draft-types";
 import { ALL_PROFILE_FIELDS, ALL_PROJECT_FIELDS, DISTANCE_FIELDS, PLAN_FIELDS, TYPOLOGY_FIELDS } from "./fields";
 
@@ -23,7 +24,7 @@ const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : 
 export const projectInclude = {
   typologies: { orderBy: { code: "asc" } },
   paymentPlans: { where: { isActive: true }, orderBy: { createdAt: "asc" }, include: { typology: { select: { code: true } }, steps: { orderBy: { sortOrder: "asc" } } } },
-  media: { orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
+  media: { orderBy: [{ kind: "asc" }, { sortOrder: "asc" }], include: { typology: { select: { code: true } } } },
   distances: { orderBy: { sortOrder: "asc" } },
 } satisfies Prisma.ProjectInclude;
 
@@ -92,6 +93,7 @@ export function draftFromProject(p: LiveProject): ProjectDraft {
         url: m.url,
         captionAr: m.captionAr ?? "",
         captionEn: m.captionEn ?? "",
+        typologyCode: m.typology?.code ?? "",
         width: m.width ?? undefined,
         height: m.height ?? undefined,
       })),
@@ -145,7 +147,7 @@ export function parseProjectDraft(input: unknown): ProjectDraft {
     typologies: list(o.typologies, LIMITS.typologies).map((t) => cleanFields(t, [...keys(TYPOLOGY_FIELDS), "liveId"])),
     plans: list(o.plans, LIMITS.plans).map((p) => cleanFields(p, keys(PLAN_FIELDS))),
     media: list(o.media, LIMITS.media).map((m) => {
-      const f = cleanFields(m, ["kind", "group", "url", "captionAr", "captionEn"]);
+      const f = cleanFields(m, ["kind", "group", "url", "captionAr", "captionEn", "typologyCode"]);
       const n = (k: string) => {
         const v = (m as Record<string, unknown>)?.[k];
         return typeof v === "number" && Number.isInteger(v) && v > 0 && v < 100000 ? v : undefined;
@@ -156,6 +158,7 @@ export function parseProjectDraft(input: unknown): ProjectDraft {
         url: String(f.url ?? ""),
         captionAr: String(f.captionAr ?? ""),
         captionEn: String(f.captionEn ?? ""),
+        ...(typeof f.typologyCode === "string" && { typologyCode: f.typologyCode.slice(0, 100) }),
         width: n("width"),
         height: n("height"),
       } satisfies MediaItem;
@@ -201,7 +204,8 @@ export type CheckedProject = {
   /** `liveId`: the live unit type the row was opened from (null for a new one). */
   typologies: (ReturnType<typeof readTypology> & { liveId: string | null })[];
   plans: (ReturnType<typeof readPaymentPlan> & { typologyCode: string | null })[];
-  media: { kind: (typeof MEDIA_KINDS)[number]; group: (typeof PHOTO_GROUPS)[number] | null; url: string; captionAr: string | null; captionEn: string | null; width: number | null; height: number | null }[];
+  /** `typologyCode`: the unit type a plan belongs to, by lower-case code; null for the whole project; undefined keeps the live file's. */
+  media: { kind: (typeof MEDIA_KINDS)[number]; group: (typeof PHOTO_GROUPS)[number] | null; url: string; captionAr: string | null; captionEn: string | null; width: number | null; height: number | null; typologyCode: string | null | undefined }[];
   distances: { placeAr: string; placeEn: string; minutes: number }[];
 };
 
@@ -235,6 +239,8 @@ export async function checkProjectDraft(draft: ProjectDraft): Promise<{ errors: 
     if (!kind) errors[`media.${i}.kind`] = "اختار النوع";
     if (kind === "IMAGE" && !group) errors[`media.${i}.group`] = "اختار التبويب";
     if (!/^https:\/\/\S+$/.test(m.url)) errors[`media.${i}.url`] = "رابط غير صالح";
+    const typed = kind && isTypePlan(kind) ? m.typologyCode?.trim().toLowerCase() : "";
+    if (typed && !codes.has(typed)) errors[`media.${i}.typologyCode`] = "النموذج ده اتشال أو كوده اتغيّر، اختار النموذج تاني";
     return {
       kind: kind ?? "IMAGE",
       group: kind === "IMAGE" ? group : null,
@@ -243,6 +249,7 @@ export async function checkProjectDraft(draft: ProjectDraft): Promise<{ errors: 
       captionEn: m.captionEn.trim().slice(0, 300) || null,
       width: m.width ?? null,
       height: m.height ?? null,
+      typologyCode: typed === undefined ? undefined : typed || null,
     };
   });
 
@@ -312,6 +319,8 @@ export async function applyProjectDraft(
   const existing = await tx.typology.findMany({ where: { projectId: id }, select: { id: true, code: true } });
   const matches = matchTypologies(existing, values.typologies);
   const gone = existing.filter((e) => ![...matches.values()].includes(e.id));
+  // A dropped type's plans aren't dropped with it here (the database would): the files listed below decide.
+  if (gone.length) await tx.media.updateMany({ where: { projectId: id, typologyId: { in: gone.map((t) => t.id) } }, data: { typologyId: null } });
   if (gone.length) await tx.typology.deleteMany({ where: { id: { in: gone.map((t) => t.id) } } });
   // Free the codes being renamed first, so two unit types can swap codes.
   for (const [i, matchId] of matches) {
@@ -353,10 +362,12 @@ export async function applyProjectDraft(
     await tx.media.deleteMany({ where: { id: { in: dropped.map((m) => m.id) } } });
     removedUrls.push(...dropped.map((m) => m.url));
   }
-  for (const [sortOrder, m] of values.media.entries()) {
+  for (const [sortOrder, { typologyCode, ...m }] of values.media.entries()) {
+    // Undefined leaves the type as it is, unless the file is no longer a plan.
+    const typologyId = !isTypePlan(m.kind) ? null : typologyCode === undefined ? undefined : typologyCode === null ? null : (typId.get(typologyCode) ?? null);
     const match = liveMedia.find((l) => l.url === m.url);
-    if (match) await tx.media.update({ where: { id: match.id }, data: { ...m, sortOrder } });
-    else await tx.media.create({ data: { ...m, sortOrder, projectId: id } });
+    if (match) await tx.media.update({ where: { id: match.id }, data: { ...m, sortOrder, typologyId } });
+    else await tx.media.create({ data: { ...m, sortOrder, projectId: id, typologyId } });
   }
 
   // Distances: replaced as a whole.

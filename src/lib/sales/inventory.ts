@@ -4,6 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { Currency, SubType } from "@/lib/property";
 import { stepsOf } from "@/lib/catalog/plan-steps";
 import type { ZoneBox } from "@/components/sales/marked-plan";
+import { plansOfUnit } from "@/lib/type-plans";
 import { budgetFigure, fitsBudget, plansForType, type SalesPlan } from "./budget";
 import { canSeeClient } from "./clients";
 import { releaseExpiredOnLoad, salesHoldWhere } from "./hold-service";
@@ -252,7 +253,7 @@ export type SalesUnitDetail = {
     bathrooms: number | null;
   };
   project: { id: string; nameAr: string; slug: string; deliveryYear: number; holdHours: number; currency: Currency };
-  /** The type's floor plans; until those can be uploaded per type, the project's. */
+  /** The type's floor plans; without any, the project's that belong to no type. */
   floorPlans: { url: string; caption: string | null }[];
   floorPlansOfType: boolean;
   /** The master plan image, marked when the unit has a zone. */
@@ -308,7 +309,7 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
               currency: true,
               masterPlanUrl: true,
               developer: { select: { holdHours: true } },
-              media: { where: { kind: { in: ["MASTER_PLAN", "FLOOR_PLAN_2D", "LAYOUT_SKETCH"] } }, orderBy: { sortOrder: "asc" }, select: { kind: true, url: true, captionAr: true } },
+              media: { where: { kind: { in: ["MASTER_PLAN", "FLOOR_PLAN_2D", "LAYOUT_SKETCH"] } }, orderBy: { sortOrder: "asc" }, select: { kind: true, url: true, captionAr: true, typologyId: true } },
             },
           },
         },
@@ -323,8 +324,7 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
   const z = unit.zone;
   const seesNote = hold !== undefined && (hold.salesAccountId === viewer.id || viewer.role === "LEAD");
   const client = seesNote && hold.client && canSeeClient(viewer, hold.client) ? { id: hold.client.id, name: hold.client.name } : null;
-  const typePlans = t.media.map((m) => ({ url: m.url, caption: m.captionAr }));
-  const projectPlans = p.media.filter((m) => m.kind !== "MASTER_PLAN").map((m) => ({ url: m.url, caption: m.captionAr }));
+  const shownPlans = plansOfUnit(t.media, p.media.filter((m) => m.kind !== "MASTER_PLAN"));
   return {
     id: unit.id,
     label: unitLabel(unit),
@@ -348,8 +348,8 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
       bathrooms: t.bathrooms,
     },
     project: { id: p.id, nameAr: p.nameAr, slug: p.slug, deliveryYear: p.deliveryDate.getUTCFullYear(), holdHours: effectiveHoldHours(p.holdHours, p.developer.holdHours), currency: p.currency },
-    floorPlans: typePlans.length ? typePlans : projectPlans,
-    floorPlansOfType: typePlans.length > 0,
+    floorPlans: shownPlans.plans.map((m) => ({ url: m.url, caption: m.captionAr })),
+    floorPlansOfType: shownPlans.ofType,
     masterPlan: p.masterPlanUrl ?? p.media.find((m) => m.kind === "MASTER_PLAN")?.url ?? null,
     zone: z ? { x: Number(z.xPct), y: Number(z.yPct), w: Number(z.widthPct), h: Number(z.heightPct), label: z.nameAr } : null,
     hold: hold ? { id: hold.id, salesAccountId: hold.salesAccountId, holder: hold.salesAccount.nameAr, expiresAt: hold.expiresAt, clientNote: seesNote ? hold.clientNote : null, client } : null,

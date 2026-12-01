@@ -11,7 +11,8 @@ import { clearExpired, withinRate } from "@/lib/throttle";
 import { isBusy } from "@/lib/sales/hold-errors";
 import { emailOfferDecided, emailOfferPending } from "@/lib/sales/notice-email";
 import { OFFER_COPY } from "@/lib/sales/offer-copy";
-import { ensureOfferPdf, offerFileName, offerUrl, requestOrigin } from "@/lib/sales/offer-pdf";
+import { ensureOfferPdf, offerFileName, offerUrl, pdfAvailable, requestOrigin } from "@/lib/sales/offer-pdf";
+import { preprintOfferPdf } from "@/lib/sales/offer-preprint";
 import { approveOffer, cancelOffer, createOffer, loadOffer, recordShare, type ShareChannel } from "@/lib/sales/offer-service";
 import { readOfferForm, type OfferActor } from "@/lib/sales/offers";
 import { PdfBusyError } from "@/lib/sales/pdf";
@@ -37,6 +38,15 @@ const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 /** Text someone typed (a name), kept on one line inside the email. */
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/**
+ * An offer just went out: its PDF is made after the response, ready for the first share. A page that
+ * posts an action calling this needs the PDF browser (next.config.ts) and the time (maxDuration).
+ */
+function preprintAfter(me: SalesUser, id: string) {
+  if (!pdfAvailable()) return;
+  after(() => preprintOfferPdf(id, () => loadOffer(actor(me), id), (offer) => ensureOfferPdf(offer, requestOrigin())));
+}
+
 /** A new offer from the unit page. Issued at once within the salesperson's limit, otherwise it waits for a team lead. */
 export async function createOfferAction(_: FormState, data: FormData): Promise<FormState> {
   const me = await requireSales();
@@ -46,6 +56,7 @@ export async function createOfferAction(_: FormState, data: FormData): Promise<F
   const result = await createOffer(actor(me), { ...input, unitId: input.unitId, planId: input.planId });
   if (!result.ok) return { ok: false, message: result.message };
   if (result.status === "PENDING_APPROVAL") after(() => emailOfferPending(me.developer.id, result.id));
+  else preprintAfter(me, result.id);
   revalidatePath("/sales", "layout");
   redirect(`/sales/offers/${result.id}`);
 }
@@ -56,7 +67,10 @@ export async function approveOfferAction(_: FormState, data: FormData): Promise<
   const id = new FormReader(data).id("offerId");
   if (!id) return GONE;
   const result = await approveOffer(actor(me), id);
-  if (result.ok) after(() => emailOfferDecided(me.developer.id, id));
+  if (result.ok) {
+    after(() => emailOfferDecided(me.developer.id, id));
+    preprintAfter(me, id);
+  }
   revalidatePath("/sales", "layout");
   return result;
 }

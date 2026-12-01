@@ -11,6 +11,8 @@ import { TEAM_DAYS, teamTotals } from "@/lib/sales/team";
 import { teamActivity } from "@/lib/sales/team-service";
 
 export const metadata: Metadata = { title: "الفريق" };
+// An offer's PDF is made after a lead approves it here (a headless Chromium): give it time.
+export const maxDuration = 60;
 
 const FIGURES = [
   ["offers", "عروض طلعت"],

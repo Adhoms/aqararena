@@ -44,12 +44,15 @@ const nextConfig: NextConfig = {
     ];
   },
   // The routes that print PDFs need @sparticuz/chromium's packed browser, which it loads by path at
-  // run time, so the file tracer can't see it. Two do: /sales/offers/[id]/pdf, and /sales/offers/[id],
-  // whose email action attaches the PDF. Keys are route globs (brackets escaped) matched anywhere in a
-  // route, so this one covers both.
-  outputFileTracingIncludes: {
-    "/sales/offers/\\[id\\]": ["./node_modules/@sparticuz/chromium/bin/**"],
-  },
+  // run time, so the file tracer can't see it: /sales/offers/[id]/pdf; /sales/offers/[id], whose email
+  // action attaches the PDF; and every page that posts an action after which an offer goes out and its
+  // PDF is made (a server action runs in its page's function): the new-offer form, and the offer's page,
+  // the offer list and the team page, where a lead approves. Each also sets maxDuration = 60. Keys are
+  // route globs (brackets escaped) matched anywhere in a route, so "/sales/offers" covers the offers
+  // under it too. pdf-tracing.test.ts holds the list.
+  outputFileTracingIncludes: Object.fromEntries(
+    ["/sales/offers", "/sales/team", "/sales/units/\\[id\\]/offer"].map((route) => [route, ["./node_modules/@sparticuz/chromium/bin/**"]]),
+  ),
   partialPrefetching: true,
   turbopack: {
     rules: {

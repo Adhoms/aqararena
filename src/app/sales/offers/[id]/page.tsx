@@ -18,7 +18,8 @@ import { offerMessage, telegramShareUrl, whatsappNumber, whatsappShareUrl } from
 
 export const metadata: Metadata = { title: "عرض سعر" };
 
-// The email action on this page may print the offer's PDF first (lib/sales/pdf.ts, up to 45 s).
+// This page's actions may print the offer's PDF (lib/sales/pdf.ts, up to 45 s): the email before it
+// sends, an approval after it answers.
 export const maxDuration = 60;
 
 const CHANNELS = { WHATSAPP: "واتساب", TELEGRAM: "تليجرام", EMAIL: "إيميل", DEVICE: "مشاركة من الموبايل" } as const;

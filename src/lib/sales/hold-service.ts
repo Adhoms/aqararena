@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { formatDateTimeAr } from "@/lib/format";
+import type { Currency } from "@/lib/property";
 import { logActivity, type ActivityEntry } from "./activity-log";
 import type { Subject } from "./client-activity";
 import { CLIENT_GONE, lockClient } from "./client-lock";
@@ -10,7 +11,8 @@ import { canCancelHold, canConvertHold, effectiveHoldHours, holdExpiry, type Ava
 import { unitLabel } from "./labels";
 import { holdEndNotice } from "./notices";
 import { nameOf, notify } from "./notify";
-import { holdInSales, salesClientWhere, salesUnitWhere } from "./scope";
+import { salePriceOf } from "./sale-price";
+import { holdInSales, salesClientWhere, salesOfferWhere, salesUnitWhere } from "./scope";
 
 // Temporary holds (spec section 6). Creating and converting a hold each run in one transaction that
 // locks the unit row first: a portal or admin status change also updates the unit row before it
@@ -70,7 +72,7 @@ export function liveHoldCount(units: Prisma.UnitWhereInput, now = new Date()) {
 }
 
 /** How a hold ends: released for a reason (by someone, for a cancel), or converted by its holder. */
-type HoldEnd = { status: "RELEASED"; releaseReason: HoldReleaseReasonValue; releasedById?: string } | { status: "CONVERTED"; convertedAt: Date };
+type HoldEnd = { status: "RELEASED"; releaseReason: HoldReleaseReasonValue; releasedById?: string } | { status: "CONVERTED"; convertedAt: Date; salePrice: number | null; saleCurrency: Currency | null };
 
 /** The unit and project each client line names, read inside the transaction. */
 async function subjectsOf(tx: Tx, unitIds: string[]): Promise<Map<string, Subject>> {
@@ -346,7 +348,7 @@ export async function convertHold(account: HoldActor, holdId: string, { client =
       await lockUnit(tx, hold.unitId);
       // Re-checked under the lock. A hold whose time ran out is marked so first.
       await releaseExpired(tx, { id: hold.id }, now);
-      const unit = await tx.unit.findFirst({ where: { id: hold.unitId, ...salesUnitWhere(account.developerId) }, select: { availability: true } });
+      const unit = await tx.unit.findFirst({ where: { id: hold.unitId, ...salesUnitWhere(account.developerId) }, select: { availability: true, price: true, typology: { select: { priceFrom: true, project: { select: { currency: true } } } } } });
       if (!unit) {
         // The unit left this developer's Sales inventory while the hold was being confirmed.
         const released = await endHolds(tx, { id: hold.id }, { status: "RELEASED", releaseReason: "OUT_OF_SALES" });
@@ -359,7 +361,24 @@ export async function convertHold(account: HoldActor, holdId: string, { client =
         const released = await endHolds(tx, { id: hold.id }, { status: "RELEASED", releaseReason: "PORTAL_STATUS_CHANGE" });
         return released ? { ok: false, message: "الوحدة مبقتش متاحة، فالحجز ماتأكدش" } : OVER;
       }
-      const converted = await endHolds(tx, { id: hold.id, salesAccountId: account.id, expiresAt: { gt: now } }, { status: "CONVERTED", convertedAt: now });
+      // What it was sold for (salePriceOf), read here and never sent by the browser.
+      const forSale = await tx.unitHold.findUnique({ where: { id: hold.id }, select: { clientId: true } });
+      const offers = await tx.salesOffer.findMany({
+        where: { ...salesOfferWhere(account.developerId), unitId: hold.unitId, salesAccountId: account.id, status: "ISSUED", validUntil: { gt: now } },
+        select: { id: true, clientId: true, status: true, issuedAt: true, validUntil: true, snapshot: true },
+      });
+      const money = (v: Prisma.Decimal | null) => (v === null ? null : Number(v));
+      const sale = salePriceOf(
+        forSale?.clientId ?? null,
+        offers,
+        { price: money(unit.price), typePrice: money(unit.typology.priceFrom), currency: unit.typology.project.currency },
+        now,
+      );
+      const converted = await endHolds(
+        tx,
+        { id: hold.id, salesAccountId: account.id, expiresAt: { gt: now } },
+        { status: "CONVERTED", convertedAt: now, salePrice: sale?.price ?? null, saleCurrency: sale?.currency ?? null },
+      );
       if (!converted) return OVER;
       await tx.unit.update({ where: { id: hold.unitId }, data: { availability: "RESERVED" } });
       return { ok: true, message: "الحجز اتأكد ✓ الوحدة بقت محجوزة" };

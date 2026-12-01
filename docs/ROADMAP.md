@@ -58,6 +58,7 @@ The goal of each phase is something real users can open.
 - [x] Sales activity in the portal (`/portal/activity`): the last 7, 30 or 90 days beside the period before, per salesperson and per project, live holds and the latest sales; no client details
 - [ ] Notices while Sales is closed: phone push, and emails for a hold about to end (needs a scheduled job)
 - [x] AqarArena Sales is free for a company's first year: the last free day is set when the admin first turns it on and can be changed; nothing turns off by itself. The price after it isn't set yet
+- [x] The price of each sale is stored when its hold is confirmed (the client's latest valid offer, else the list price), and the portal's activity page shows sales value for the period and the one before, per salesperson and per project, pounds and dollars apart; older sales have no price
 - [ ] Subscription tiers (Basic / Pro / Enterprise) and featured listings
 
 ## Phase 3: Later

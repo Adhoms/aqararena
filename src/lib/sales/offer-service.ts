@@ -734,12 +734,22 @@ export async function loadPublicOffer(token: string, now = new Date()): Promise<
   if (!isOfferToken(token)) return null;
   const offer = await db.salesOffer.findUnique({
     where: { token },
-    select: { token: true, status: true, wasIssued: true, language: true, issuedAt: true, validUntil: true, pdfUrl: true, snapshot: true, developerId: true, unitId: true },
+    select: { token: true, status: true, wasIssued: true, language: true, issuedAt: true, validUntil: true, pdfUrl: true, snapshot: true, developerId: true, unitId: true, clientId: true },
   });
   const snap = offer && asSnapshot(offer.snapshot);
   // Never issued (waiting for approval, or rejected): the link doesn't open. Rejecting also changes the token.
   if (!offer || !snap || offer.status === "PENDING_APPROVAL" || !offer.wasIssued) return null;
   const unit = offer.unitId ? await db.unit.findFirst({ where: { id: offer.unitId, ...salesUnitWhere(offer.developerId) }, select: { availability: true } }) : null;
-  const banner = clientBanner({ status: offer.status, validUntil: offer.validUntil, unitTaken: !unit || unit.availability !== "AVAILABLE" }, now);
+  const unitTaken = !unit || unit.availability !== "AVAILABLE";
+  // The latest confirmed hold says whose it is: the client who bought it, or someone else.
+  const sale =
+    unit && unitTaken && offer.unitId && offer.clientId
+      ? await db.unitHold.findFirst({
+          where: { unitId: offer.unitId, status: "CONVERTED", salesAccount: { developerId: offer.developerId } },
+          orderBy: [{ convertedAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+          select: { clientId: true },
+        })
+      : null;
+  const banner = clientBanner({ status: offer.status, validUntil: offer.validUntil, unitTaken, boughtByClient: sale !== null && sale.clientId === offer.clientId }, now);
   return { token: offer.token, language: offer.language, issuedAt: offer.issuedAt, validUntil: offer.validUntil, pdfUrl: offer.pdfUrl, banner, snap: publicSnapshot(snap) };
 }

@@ -26,6 +26,9 @@ export default async function NewOfferPage({ params }: PageProps<"/sales/units/[
   ]);
   const plans = plansForType(plansByProject.get(unit.project.id) ?? [], unit.typologyId);
   const mine = unit.state === "HELD" && unit.hold?.salesAccountId === me.id;
+  // Held by this salesperson for one of their clients: the offer starts with that client.
+  const heldFor = mine ? unit.hold?.client?.id : undefined;
+  const clientId = clients.some((c) => c.id === heldFor) ? heldFor : undefined;
   const blocked =
     unit.state === "AVAILABLE" || mine
       ? null
@@ -59,6 +62,7 @@ export default async function NewOfferPage({ params }: PageProps<"/sales/units/[
             العرض بيتحفظ بأسعار وخطط النهارده، وبعد ما يطلع هتلاقي أزرار المشاركة. العرض مش بيحجز الوحدة{mine ? "، والحجز المؤقت بتاعك فاضل زي ما هو" : ""}.
           </p>
           <OfferForm
+            key={`${unit.id}-${clientId ?? ""}`}
             unitId={unit.id}
             plans={plans.map((p) => ({ id: p.id, label: planLabel(p) }))}
             validityDays={developer.offerValidityDays}
@@ -67,6 +71,7 @@ export default async function NewOfferPage({ params }: PageProps<"/sales/units/[
             price={unit.price}
             currency={unit.project.currency}
             clients={clients}
+            clientId={clientId}
           />
         </section>
       )}

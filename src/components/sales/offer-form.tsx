@@ -56,6 +56,8 @@ type OfferFormProps = {
   price: number;
   currency: Currency;
   clients: ClientOption[];
+  /** The client picked to start with. */
+  clientId?: string;
 };
 
 function OfferFields({
@@ -67,11 +69,12 @@ function OfferFields({
   price,
   currency,
   clients,
+  clientId: startClient = "",
   onSent,
 }: OfferFormProps & { onSent: () => void }) {
   const ids = useId();
   const [discount, setDiscount] = useState("");
-  const [clientId, setClientId] = useState("");
+  const [clientId, setClientId] = useState(startClient);
   const typed = discount.trim();
   const parsed = typed ? parsePct(typed) : null;
   const value = parsed?.value ?? 0;

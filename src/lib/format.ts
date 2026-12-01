@@ -62,15 +62,15 @@ export function formatCountAr(n: number) {
 }
 
 /** An Arabic noun's forms for counting: one, two (dual), and 3 to 10 (plural). */
-export type CountNoun = { one: string; two: string; few: string };
+export type CountNoun = { one: string; two: string; few: string; /** "one" where nothing else says how many ("وحدة واحدة"). */ single?: string };
 export const HOURS_NOUN: CountNoun = { one: "ساعة", two: "ساعتين", few: "ساعات" };
-export const UNITS_NOUN: CountNoun = { one: "وحدة", two: "وحدتين", few: "وحدات" };
-export const HOLDS_NOUN: CountNoun = { one: "حجز", two: "حجزين", few: "حجوزات" };
-export const OFFERS_NOUN: CountNoun = { one: "عرض", two: "عرضين", few: "عروض" };
+export const UNITS_NOUN: CountNoun = { one: "وحدة", two: "وحدتين", few: "وحدات", single: "وحدة واحدة" };
+export const HOLDS_NOUN: CountNoun = { one: "حجز", two: "حجزين", few: "حجوزات", single: "حجز واحد" };
+export const OFFERS_NOUN: CountNoun = { one: "عرض", two: "عرضين", few: "عروض", single: "عرض واحد" };
 export const DAYS_NOUN: CountNoun = { one: "يوم", two: "يومين", few: "أيام" };
-export const CLIENTS_NOUN: CountNoun = { one: "عميل", two: "عميلين", few: "عملاء" };
+export const CLIENTS_NOUN: CountNoun = { one: "عميل", two: "عميلين", few: "عملاء", single: "عميل واحد" };
 /** A sale on the team page: a hold confirmed (CONVERTED). */
-export const SALES_NOUN: CountNoun = { one: "بيعة", two: "بيعتين", few: "بيعات" };
+export const SALES_NOUN: CountNoun = { one: "بيعة", two: "بيعتين", few: "بيعات", single: "بيعة واحدة" };
 export const FOLLOW_UPS_NOUN: CountNoun = { one: "متابعة", two: "متابعتين", few: "متابعات" };
 export const NOTICES_NOUN: CountNoun = { one: "تنبيه", two: "تنبيهين", few: "تنبيهات" };
 
@@ -85,6 +85,9 @@ export function countAr(n: number, noun: CountNoun) {
   const lastTwo = n % 100;
   return `${formatCountAr(n)} ${lastTwo >= 3 && lastTwo <= 10 ? noun.few : noun.one}`;
 }
+
+/** countAr where the count is the point of the line, so one says so: "عميل واحد", not "عميل". */
+export const countOneAr = (n: number, noun: CountNoun) => (n === 1 ? (noun.single ?? noun.one) : countAr(n, noun));
 
 /** A date for the Arabic admin, portal and Sales screens, on Cairo's calendar (servers run on UTC). */
 export function formatDateAr(date: Date, month: "short" | "long" = "short") {

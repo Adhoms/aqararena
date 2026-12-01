@@ -1,11 +1,11 @@
 import type { Area, Developer, Project } from "@/generated/prisma/client";
 import { saveProject, saveArea } from "@/app/admin/actions";
 import { options } from "@/lib/admin/labels";
+import { landFeddanOf } from "@/lib/admin/readers";
 import { AdminForm } from "./admin-form";
 import { Checkbox, CheckboxGroup, Panel, Row, Select, TextArea, TextField } from "./fields";
 import { UploadField } from "./upload";
 
-const FEDDAN_M2 = 4200.83;
 export const isoDate = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : undefined);
 const dec = (v: { toString(): string } | null | undefined) => (v === null || v === undefined ? undefined : v.toString());
 
@@ -21,7 +21,7 @@ export function ProjectForm({
   defaultDeveloperId?: string;
 }) {
   const p = project;
-  const landFeddan = p?.landAreaM2 ? Math.round((Number(p.landAreaM2) / FEDDAN_M2) * 100) / 100 : undefined;
+  const landFeddan = p?.landAreaM2 ? landFeddanOf(Number(p.landAreaM2)) : undefined;
 
   return (
     <AdminForm action={saveProject} submitLabel={p ? "حفظ التعديلات" : "إنشاء المشروع"}>

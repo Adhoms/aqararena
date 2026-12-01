@@ -1,3 +1,4 @@
+import { emailProblem } from "@/lib/email-typo";
 import type { FormReader } from "@/lib/admin/form";
 
 // A salesperson's details as typed in the portal ("فريق المبيعات") or on their own profile page.
@@ -35,7 +36,8 @@ export function readSalesPerson(f: FormReader) {
   const phone = readPhone(f, "phone", f.text("phone", { required: true, max: 40 }), "اكتب رقم موبايل كامل");
   const whatsapp = readPhone(f, "whatsapp", f.text("whatsapp", { max: 40 }), "اكتب رقم واتساب كامل");
   const email = f.text("email", { max: 200 });
-  if (email && !/^\S+@\S+\.\S+$/.test(email)) f.errors.email ??= "بريد إلكتروني غير صالح";
+  const wrong = email && emailProblem(email, /^\S+@\S+\.\S+$/);
+  if (wrong) f.errors.email ??= wrong;
   return {
     nameAr: f.requiredText("nameAr", 100),
     nameEn: f.text("nameEn", { max: 100 }),

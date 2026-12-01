@@ -9,6 +9,7 @@ import {
   SALES_NOUN,
   UNITS_NOUN,
   countAr,
+  countOneAr,
   currencyAr,
   formatCountAr,
   formatDateTimeAr,
@@ -91,6 +92,9 @@ test("offers are counted like the other nouns", () => {
 
 test("clients, sales and follow-ups are counted by the Arabic rule", () => {
   assert.equal(countAr(1, CLIENTS_NOUN), "عميل");
+  assert.deepEqual([1, 2, 3].map((n) => countOneAr(n, CLIENTS_NOUN)), ["عميل واحد", "عميلين", "٣ عملاء"]);
+  assert.equal(countOneAr(1, OFFERS_NOUN), "عرض واحد");
+  assert.equal(countOneAr(1, FOLLOW_UPS_NOUN), "متابعة", "a noun without its own form keeps the plain one");
   assert.equal(countAr(2, CLIENTS_NOUN), "عميلين");
   assert.equal(countAr(3, CLIENTS_NOUN), "٣ عملاء");
   assert.equal(countAr(11, CLIENTS_NOUN), "١١ عميل");

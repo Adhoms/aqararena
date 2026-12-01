@@ -3,7 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { FormReader } from "@/lib/admin/form";
 import { MEDIA_KINDS } from "@/lib/admin/labels";
-import { FEDDAN_M2, readDeveloper, readPaymentPlan, readProject, readTypology } from "@/lib/admin/readers";
+import { keepLandArea, landFeddanOf, readDeveloper, readPaymentPlan, readProject, readTypology } from "@/lib/admin/readers";
 import { formatSteps, stepsOf, toStepRows } from "@/lib/catalog/plan-steps";
 import { recordPriceHistory, restartPriceTracking } from "@/lib/price-history";
 import { releaseHoldsOutOfSales } from "@/lib/sales/hold-service";
@@ -47,7 +47,7 @@ export function draftFromProject(p: LiveProject): ProjectDraft {
       progressPct: str(p.progressPct),
       bookingFee: str(p.bookingFee),
       currency: p.currency,
-      landFeddan: p.landAreaM2 ? String(Math.round((Number(p.landAreaM2) / FEDDAN_M2) * 100) / 100) : "",
+      landFeddan: p.landAreaM2 ? String(landFeddanOf(Number(p.landAreaM2))) : "",
       footprintPct: str(p.footprintPct),
       unitsCount: str(p.unitsCount),
       latitude: str(p.latitude),
@@ -303,10 +303,10 @@ export async function applyProjectDraft(
   let id = projectId;
   let currencyChanged = false;
   if (id) {
-    const live = await tx.project.findUnique({ where: { id }, select: { masterPlanUrl: true, currency: true } });
+    const live = await tx.project.findUnique({ where: { id }, select: { masterPlanUrl: true, currency: true, landAreaM2: true } });
     currencyChanged = Boolean(live && fields.currency && live.currency !== fields.currency);
     if (live?.masterPlanUrl && live.masterPlanUrl !== fields.masterPlanUrl) removedUrls.push(live.masterPlanUrl);
-    await tx.project.update({ where: { id }, data: { ...fields, ...relations, pricesUpdatedAt: today(), ...(publish && { published: true }) } });
+    await tx.project.update({ where: { id }, data: { ...fields, landAreaM2: keepLandArea(fields.landAreaM2, live?.landAreaM2 == null ? null : Number(live.landAreaM2)), ...relations, pricesUpdatedAt: today(), ...(publish && { published: true }) } });
   } else {
     const created = await tx.project.create({
       data: { ...fields, ...relations, slug: await uniqueSlug(tx, slug), published: publish, pricesUpdatedAt: today() },

@@ -4,7 +4,8 @@ import { requireAdmin } from "@/lib/admin/auth";
 import { deleteProject } from "@/app/admin/actions";
 import { sendProjectAlerts } from "@/app/admin/portal-actions";
 import { pendingAlert } from "@/lib/price-alerts";
-import { projectLiveHoldCount, projectUnitHolds } from "@/lib/sales/hold-service";
+import { confirmedSales, projectLiveHoldCount, projectSalesByType, projectUnitHolds } from "@/lib/sales/hold-service";
+import { salesGoneNote } from "@/lib/sales/labels";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { DeleteButton } from "@/components/admin/admin-form";
 import { NewAreaForm, ProjectForm } from "@/components/admin/project-form";
@@ -31,7 +32,8 @@ export default async function EditProjectPage({ params, searchParams }: PageProp
   const unitId = typeof unit === "string" && /^[a-z0-9]{10,40}$/i.test(unit) ? unit : null;
   // Each unit comes with its live AqarArena Sales hold, if any.
   const holds = projectUnitHolds(id);
-  const [project, developers, areas, units, unitsTotal, editingUnit, heldTotal] = await Promise.all([
+  const withSales = { holds, _count: { select: { holds: { where: confirmedSales } } } };
+  const [project, developers, areas, units, unitsTotal, editingUnit, heldTotal, salesByType] = await Promise.all([
     db.project.findUnique({
       where: { id },
       include: {
@@ -48,16 +50,18 @@ export default async function EditProjectPage({ params, searchParams }: PageProp
       where: { typology: { projectId: id } },
       orderBy: [{ building: "asc" }, { floor: "asc" }, { unitNumber: "asc" }],
       take: UNITS_SHOWN,
-      include: { holds },
+      include: withSales,
     }),
     db.unit.count({ where: { typology: { projectId: id } } }),
-    unitId ? db.unit.findFirst({ where: { id: unitId, typology: { projectId: id } }, include: { holds } }) : null,
+    unitId ? db.unit.findFirst({ where: { id: unitId, typology: { projectId: id } }, include: withSales }) : null,
     projectLiveHoldCount(id),
+    projectSalesByType(id),
   ]);
   if (!project) notFound();
   const alert = await pendingAlert(project.id);
   const CHANGE_AR = { start: "أقل سعر", perM2: "سعر المتر", down: "أقل مقدم", years: "مدة التقسيط", monthly: "أقل قسط", cash: "خصم الكاش" } as const;
 
+  const salesTotal = [...salesByType.values()].reduce((a, n) => a + n, 0);
   const pricedTypes = project.typologies.filter((t) => t.priceFrom !== null).length;
   const live = project.published && pricedTypes > 0;
 
@@ -110,8 +114,8 @@ export default async function EditProjectPage({ params, searchParams }: PageProp
         <ProjectForm project={project} developers={developers} areas={areas} />
       </div>
       <NewAreaForm />
-      <TypologyList projectId={project.id} items={project.typologies} currency={project.currency} />
-      <UnitList projectId={project.id} items={units} total={unitsTotal} typologies={project.typologies} editing={editingUnit} heldTotal={heldTotal} currency={project.currency} zones={project.zones} />
+      <TypologyList projectId={project.id} items={project.typologies.map((t) => ({ ...t, sales: salesByType.get(t.id) ?? 0 }))} currency={project.currency} />
+      <UnitList projectId={project.id} items={units} total={unitsTotal} typologies={project.typologies} editing={editingUnit} heldTotal={heldTotal} soldTotal={salesTotal} currency={project.currency} zones={project.zones} />
       <PaymentPlanList projectId={project.id} items={project.paymentPlans} typologies={project.typologies} currency={project.currency} />
       <ZoneList projectId={project.id} items={project.zones} />
       <MediaList projectId={project.id} items={project.media} typologies={project.typologies} />
@@ -119,7 +123,7 @@ export default async function EditProjectPage({ params, searchParams }: PageProp
 
       <section className="admin-panel flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">حذف المشروع يحذف نماذجه وأنظمة السداد والصور. لإخفائه مؤقتًا ألغِ «منشور» بدلًا من الحذف.</p>
-        <DeleteButton action={deleteProject} fields={{ id: project.id }} label="حذف المشروع" confirmText={`حذف «${project.nameAr}» نهائيًا؟`} />
+        <DeleteButton action={deleteProject} fields={{ id: project.id }} label="حذف المشروع" confirmText={`حذف «${project.nameAr}» نهائيًا؟${salesTotal ? ` ${salesGoneNote(salesTotal)}` : ""}`} />
       </section>
     </AdminShell>
   );

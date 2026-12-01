@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { HoldStatus } from "@/components/sales/hold-status";
 import { PendingApprovals } from "@/components/sales/pending-approvals";
 import { SalesShell } from "@/components/sales/sales-shell";
-import { HOLDS_NOUN, OFFERS_NOUN, SALES_NOUN, countAr, formatCountAr as num } from "@/lib/format";
+import { HOLDS_NOUN, OFFERS_NOUN, SALES_NOUN, countOneAr, formatCountAr as num } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/sales/fields";
 import { pendingApprovals } from "@/lib/sales/offer-service";
 import { requireSales } from "@/lib/sales/session";
@@ -39,8 +39,8 @@ export default async function SalesTeamPage() {
             </h2>
             {/* «الساري دلوقتي» before the count, so it reads right with one hold, two or many. */}
             <p className="m-0 text-sm text-pretty text-muted">
-              الفريق {t.offers ? `طلّع ${countAr(t.offers, OFFERS_NOUN)}` : "ماطلّعش عروض"}، و{t.holds ? `عمل ${countAr(t.holds, HOLDS_NOUN)}` : "ماعملش حجوزات"}، و{t.sales ? `باع ${countAr(t.sales, SALES_NOUN)}` : "مفيش بيعات"}.{" "}
-              {t.live ? `الساري دلوقتي ${countAr(t.live, HOLDS_NOUN)}.` : "مفيش حجوزات سارية دلوقتي."}
+              الفريق {t.offers ? `طلّع ${countOneAr(t.offers, OFFERS_NOUN)}` : "ماطلّعش عروض"}، و{t.holds ? `عمل ${countOneAr(t.holds, HOLDS_NOUN)}` : "ماعملش حجوزات"}، و{t.sales ? `باع ${countOneAr(t.sales, SALES_NOUN)}` : "مفيش بيعات"}.{" "}
+              {t.live ? `الساري دلوقتي ${countOneAr(t.live, HOLDS_NOUN)}.` : "مفيش حجوزات سارية دلوقتي."}
             </p>
           </div>
           <ul className="m-0 flex list-none flex-col p-0">

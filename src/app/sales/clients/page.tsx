@@ -5,7 +5,7 @@ import { ClientList } from "@/components/sales/client-list";
 import { SALES_INPUT } from "@/components/sales/field";
 import { FlashNote } from "@/components/sales/flash-note";
 import { SalesShell } from "@/components/sales/sales-shell";
-import { CLIENTS_NOUN, countAr, formatCountAr as num } from "@/lib/format";
+import { CLIENTS_NOUN, countOneAr, formatCountAr as num } from "@/lib/format";
 import { ERASED_MESSAGE } from "@/lib/sales/client-erasure";
 import { CLIENT_LIST_LIMIT, dueFollowUpCount, dueFollowUps, listClients } from "@/lib/sales/client-service";
 import { CLIENT_STAGES, STAGE_LABELS, canExportClients, type ClientStageValue } from "@/lib/sales/clients";
@@ -100,7 +100,7 @@ export default async function SalesClientsPage({ searchParams }: PageProps<"/sal
       </Panel>
       <section aria-labelledby="clients-title" className="admin-panel flex flex-col gap-4">
         <h2 id="clients-title" className="font-display text-xl">
-          {shown ? countAr(shown, CLIENTS_NOUN) : "مفيش عملاء"}
+          {shown ? countOneAr(shown, CLIENTS_NOUN) : "مفيش عملاء"}
           {stage && <span className="text-muted"> · {STAGE_LABELS[stage]}</span>}
           {q && <span className="text-muted"> فيهم «<bdi className="wrap-anywhere">{q}</bdi>»</span>}
         </h2>

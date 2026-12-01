@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { notifyAdmin } from "@/lib/email";
+import { emailProblem } from "@/lib/email-typo";
 import { db } from "@/lib/db";
 import { FormReader, type FormState } from "@/lib/admin/form";
 import { deleteIfUnused } from "@/lib/admin/blob";
@@ -85,7 +86,8 @@ export async function requestAccount(_: FormState, data: FormData): Promise<Form
   const password = String(data.get("password") ?? "");
   if (password.length < MIN_PASSWORD) f.errors.password = `كلمة المرور ${MIN_PASSWORD} حروف على الأقل`;
   if (password !== String(data.get("confirm") ?? "")) f.errors.confirm = "كلمتين المرور مش زي بعض";
-  if (values.email && !/^\S+@\S+\.\S+$/.test(values.email)) f.errors.email = "بريد إلكتروني غير صالح";
+  const wrong = values.email && emailProblem(values.email, /^\S+@\S+\.\S+$/);
+  if (wrong) f.errors.email = wrong;
   if (!f.ok || !username) return f.result();
   // A few requests per address: stops request spam and slows down checking which usernames exist.
   const keys = [`register-ip:${await clientIp()}`];

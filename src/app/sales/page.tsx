@@ -5,7 +5,7 @@ import { SalesShell } from "@/components/sales/sales-shell";
 import { SearchFilters, type InvalidFilters } from "@/components/sales/search-filters";
 import { FocusResults } from "@/components/sales/search-form";
 import { UnitResults } from "@/components/sales/unit-results";
-import { UNITS_NOUN, countAr, formatCountAr as num } from "@/lib/format";
+import { UNITS_NOUN, countOneAr, formatCountAr as num } from "@/lib/format";
 import { PAGE_SIZE, SCAN_LIMIT, salesPlans, salesProjects, searchUnits } from "@/lib/sales/inventory";
 import type { SalesPlan } from "@/lib/sales/budget";
 import { activeFilterCount, readSalesSearch, searchHref, type SalesSearch } from "@/lib/sales/search";
@@ -14,7 +14,7 @@ import { requireSales } from "@/lib/sales/session";
 export const metadata: Metadata = { title: "المخزون" };
 
 /** "وحدة واحدة", "وحدتين", "٧ وحدات", "٦٥ وحدة". */
-const units = (n: number) => (n === 0 ? "مفيش وحدات" : n === 1 ? "وحدة واحدة" : countAr(n, UNITS_NOUN));
+const units = (n: number) => (n === 0 ? "مفيش وحدات" : countOneAr(n, UNITS_NOUN));
 
 // The inventory search: every unit of the company's published projects, available ones first.
 // The filters live in the address, so a search can be sent to a colleague as a link.

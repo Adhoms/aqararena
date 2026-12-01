@@ -1,5 +1,5 @@
 import ar from "@/app/[lang]/dictionaries/ar.json";
-import { UNITS_NOUN, countAr, formatDateTimeAr } from "@/lib/format";
+import { SALES_NOUN, UNITS_NOUN, countAr, countOneAr, formatDateTimeAr } from "@/lib/format";
 import type { HoldReleaseReasonValue, HoldStatusValue, SalesState } from "./holds";
 
 // Arabic wording for the Sales screens, reusing the public site's dictionary where it has it.
@@ -66,3 +66,6 @@ export const holdText = (hold: HoldBadge | undefined) => hold && `${hold.salesAc
 /** An import's warning before saving, when the file takes held units out of Sales (or off the market). */
 export const holdsLeavingWarning = (units: number) =>
   units ? `الملف ده هيخرّج من البيع ${countAr(units, UNITS_NOUN)} عليها حجز مؤقت لفريق المبيعات، والحجز هيتلغي.` : undefined;
+
+/** Added to the question before deleting units with confirmed sales: the sales go with them. */
+export const salesGoneNote = (sales: number) => `ده هيشيل كمان ${countOneAr(sales, SALES_NOUN)} في AqarArena Sales من «نشاط المبيعات» نهائي.`;

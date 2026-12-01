@@ -86,15 +86,16 @@ export const SHAREABLE_STATES: readonly OfferState[] = ["VALID", "PRICE_CHANGED"
 /** The salesperson may send this offer now: theirs, issued, and in a state worth sending. */
 export const canShareOfferNow = (actor: OfferActor, offer: OfferFacts, state: OfferState) => canShareOffer(actor, offer) && SHAREABLE_STATES.includes(state);
 
-export type ClientBanner = "CANCELLED" | "SOLD" | "EXPIRED" | null;
+export type ClientBanner = "CANCELLED" | "SOLD" | "BOUGHT" | "EXPIRED" | null;
 
 /**
- * The banner over the client's page (spec 7): cancelled, sold or reserved, or expired. A colleague's
+ * The banner over the client's page (spec 7): cancelled, sold or reserved (`boughtByClient`: to this very
+ * client, who isn't told to look for another unit), or expired. A colleague's
  * temporary hold and a later price change are Sales' business, not the client's: the offer stands as issued.
  */
-export function clientBanner(f: { status: OfferStatusValue; validUntil: Date; unitTaken: boolean }, now = new Date()): ClientBanner {
+export function clientBanner(f: { status: OfferStatusValue; validUntil: Date; unitTaken: boolean; boughtByClient?: boolean }, now = new Date()): ClientBanner {
   if (f.status === "CANCELLED") return "CANCELLED";
-  if (f.unitTaken) return "SOLD";
+  if (f.unitTaken) return f.boughtByClient ? "BOUGHT" : "SOLD";
   if (now.getTime() >= f.validUntil.getTime()) return "EXPIRED";
   return null;
 }

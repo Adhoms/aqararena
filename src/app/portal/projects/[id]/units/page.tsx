@@ -5,9 +5,9 @@ import { db } from "@/lib/db";
 import { options } from "@/lib/admin/labels";
 import { CURRENCY_NAMES_AR, HOURS_NOUN, UNITS_NOUN, countAr, formatCountAr as num, moneyAr } from "@/lib/format";
 import { requireAccount } from "@/lib/portal/session";
-import { projectLiveHoldCount, projectUnitHolds } from "@/lib/sales/hold-service";
+import { confirmedSales, projectLiveHoldCount, projectUnitHolds } from "@/lib/sales/hold-service";
 import { HOLD_HOURS_MAX, HOLD_HOURS_MIN } from "@/lib/sales/holds";
-import { holdText } from "@/lib/sales/labels";
+import { holdText, salesGoneNote } from "@/lib/sales/labels";
 import { PortalShell } from "@/components/portal/portal-shell";
 import { UnitStatusSelect } from "@/components/portal/unit-status";
 import { UnitsImport } from "@/components/portal/units-import";
@@ -47,7 +47,7 @@ export default async function PortalUnitsPage({ params, searchParams }: PageProp
     db.unit.findMany({ where: { typology: { projectId: id } }, orderBy: [{ building: "asc" }, { floor: "asc" }, { unitNumber: "asc" }], take: UNITS_SHOWN, include: { holds } }),
     db.unit.count({ where: { typology: { projectId: id } } }),
     db.unit.groupBy({ by: ["availability"], where: { typology: { projectId: id } }, _count: { _all: true } }),
-    unitId ? db.unit.findFirst({ where: { id: unitId, typology: { projectId: id } }, include: { holds } }) : null,
+    unitId ? db.unit.findFirst({ where: { id: unitId, typology: { projectId: id } }, include: { holds, _count: { select: { holds: { where: confirmedSales } } } } }) : null,
     projectLiveHoldCount(id),
   ]);
   const editingHold = editing ? holdText(editing.holds[0]) : undefined;
@@ -146,7 +146,7 @@ export default async function PortalUnitsPage({ params, searchParams }: PageProp
                     <Link href={`${page}#units`} className="text-sm">
                       إغلاق
                     </Link>
-                    <DeleteButton action={deletePortalUnit} fields={{ id: editing.id, projectId: project.id }} confirmText={editingHold ? `الوحدة دي محجوزة مؤقتًا لـ ${editingHold}. لو اتحذفت، الحجز اللي عليها هيتشال معاها. تحذفها؟` : "حذف الوحدة دي؟"} />
+                    <DeleteButton action={deletePortalUnit} fields={{ id: editing.id, projectId: project.id }} confirmText={`${editingHold ? `الوحدة دي محجوزة مؤقتًا لـ ${editingHold}. لو اتحذفت، الحجز اللي عليها هيتشال معاها. ` : ""}${editing._count.holds ? `${salesGoneNote(editing._count.holds)} ` : ""}${editingHold || editing._count.holds ? "تحذفها نهائي؟" : "حذف الوحدة دي؟"}`} />
                   </div>
                 </details>
               )}

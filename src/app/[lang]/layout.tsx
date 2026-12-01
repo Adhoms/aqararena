@@ -75,7 +75,6 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
         </a>
         <AmbientBackground locale={locale} />
         <Spotlight />
-        <p className="bg-brass-soft px-4 py-1.5 text-center text-xs text-brass-dark print:hidden">{dict.demoNotice}</p>
         <SiteHeader />
         <main id="main" tabIndex={-1} className="flex-1 outline-none">{children}</main>
         <SiteFooter />

@@ -10,6 +10,8 @@ import { myOffers, pendingApprovals } from "@/lib/sales/offer-service";
 import { requireSales } from "@/lib/sales/session";
 
 export const metadata: Metadata = { title: "عروضي" };
+// An offer's PDF is made after a lead approves it here (a headless Chromium): give it time.
+export const maxDuration = 60;
 
 // My offers with their state now; a team lead also gets the team's offers waiting for approval
 // (the team page shows them too).

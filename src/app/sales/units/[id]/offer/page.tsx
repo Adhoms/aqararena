@@ -10,6 +10,8 @@ import { loadSalesUnit, salesPlans } from "@/lib/sales/inventory";
 import { requireSales } from "@/lib/sales/session";
 
 export const metadata: Metadata = { title: "عرض سعر جديد" };
+// An offer's PDF is made after the form's action (a headless Chromium): give it time.
+export const maxDuration = 60;
 
 // A new price offer for one unit. Only an available unit, or one held by this salesperson, can get one
 // (the service checks it again when the form is sent).

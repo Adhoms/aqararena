@@ -221,6 +221,9 @@ model Developer {
   /// Whether the company has AqarArena Sales (a paid service). Only the admin turns it on or off, on the
   /// developer's admin page: lib/sales/sales-switch.ts. Off, its team can't sign in and its live holds end.
   salesEnabled      Boolean            @default(false)
+  /// The last day of the free first year of Sales, set when it is first turned on (lib/sales/free-year.ts);
+  /// the admin can change it. Nothing turns off by itself after it.
+  salesFreeUntil    DateTime?          @db.Date
   /// How many hours an AqarArena Sales hold lasts (1–168), set in the portal's «فريق المبيعات». A project can override it.
   holdHours         Int                @default(48)
   /// How many days a Sales price offer stays valid by default (1–30), set in «فريق المبيعات».

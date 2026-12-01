@@ -57,6 +57,7 @@ The goal of each phase is something real users can open.
 - [x] AqarArena Sales notices («التنبيهات», with a count in the menu): leads of an offer waiting for approval, salespeople of the decision, of a hold that ended and not by them, of a hold about to end (last 6 hours), and of a client handed to them; the first two also by email (each salesperson can turn that off). No client details in any of them
 - [x] Sales activity in the portal (`/portal/activity`): the last 7, 30 or 90 days beside the period before, per salesperson and per project, live holds and the latest sales; no client details
 - [ ] Notices while Sales is closed: phone push, and emails for a hold about to end (needs a scheduled job)
+- [x] AqarArena Sales is free for a company's first year: the last free day is set when the admin first turns it on and can be changed; nothing turns off by itself. The price after it isn't set yet
 - [ ] Subscription tiers (Basic / Pro / Enterprise) and featured listings
 
 ## Phase 3: Later

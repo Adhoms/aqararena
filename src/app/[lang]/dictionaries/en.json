@@ -711,7 +711,7 @@
       "Unit inventory and status, for your sales team only"
     ],
     "closingTitle": "Ready to start?",
-    "closingText": "Accounts are free. All you need is your company's details; add your projects at your own pace.",
+    "closingText": "The portal is free, and AqarArena Sales is free for the first year. All you need is your company's details; add your projects at your own pace.",
     "portalNote": "The developer portal and AqarArena Sales are in Arabic.",
     "productsTitle": "Two services for your company",
     "portalCard": {
@@ -722,8 +722,8 @@
     },
     "salesCard": {
       "title": "AqarArena Sales",
-      "badge": "For sales teams",
-      "text": "A tool for your sales team, made for the phone: search the inventory, hold a unit, send the client a price offer, and follow up. Team leads see everyone's work.",
+      "badge": "First year free",
+      "text": "A tool for your sales team, made for the phone: search the inventory, hold a unit, send the client a price offer, and follow up. Team leads see everyone's work. Free for the first year from the day it is turned on, then by subscription.",
       "cta": "Talk to us about AqarArena Sales",
       "login": "Sales sign-in"
     },

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { upload } from "@vercel/blob/client";
 import { addMediaBatch } from "@/app/admin/actions";
 import { IMAGE_TYPES, MAX_UPLOAD_BYTES, UPLOAD_TYPES } from "@/lib/admin/upload-config";
+import { isTypePlan } from "@/lib/type-plans";
 
 // Uploads go straight from the browser to Vercel Blob (see app/admin/upload/route.ts).
 // Photos are resized and converted to WebP first: a 6 MB phone photo becomes ~300 KB,
@@ -179,15 +180,19 @@ export function BulkMediaUpload({
   folder,
   kinds,
   groups,
+  types,
 }: {
   projectId: string;
   folder: string;
   kinds: { value: string; label: string }[];
   groups: { value: string; label: string }[];
+  /** The project's unit types, for floor plans of one of them. */
+  types: { value: string; label: string }[];
 }) {
   const router = useRouter();
   const [kind, setKind] = useState("IMAGE");
   const [group, setGroup] = useState(groups[0]?.value ?? "");
+  const [type, setType] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -221,7 +226,7 @@ export function BulkMediaUpload({
 
     const items = done.filter(Boolean);
     if (items.length) {
-      const res = await addMediaBatch({ projectId, kind, group: kind === "IMAGE" ? group : null, items });
+      const res = await addMediaBatch({ projectId, kind, group: kind === "IMAGE" ? group : null, typologyId: isTypePlan(kind) && type ? type : null, items });
       setMessage(res.message ?? "");
       if (res.ok) router.refresh();
     } else {
@@ -254,6 +259,19 @@ export function BulkMediaUpload({
             ))}
           </select>
         </label>
+        {isTypePlan(kind) && types.length > 0 && (
+          <label className="flex flex-col gap-1.5">
+            <span className="font-medium">النموذج</span>
+            <select className="admin-input" value={type} onChange={(e) => setType(e.target.value)} disabled={busy}>
+              <option value="">للمشروع كله</option>
+              {types.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {kind === "IMAGE" && (
           <label className="flex flex-col gap-1.5">
             <span className="font-medium">التبويب</span>

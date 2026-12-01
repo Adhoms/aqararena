@@ -8,6 +8,7 @@ import { SCHEDULE_INPUT, ScheduleHint, SchedulePreview, previewError } from "@/c
 import { IMAGE_TYPES } from "@/lib/admin/upload-config";
 import { moneyAr } from "@/lib/format";
 import { LIMITS, type DraftErrors, type Fields, type MediaItem, type ProfileDraft, type ProjectDraft } from "@/lib/portal/draft-types";
+import { followRenamedCodes, isTypePlan } from "@/lib/type-plans";
 import {
   DISTANCE_FIELDS,
   PLAN_FIELDS,
@@ -283,7 +284,8 @@ function Rows({
 
 // ─── Photos and files ───────────────────────────────────────────────────
 
-function MediaSection({ items, onChange, errors, folder }: { items: MediaItem[]; onChange: (m: MediaItem[]) => void; errors: DraftErrors; folder: string }) {
+function MediaSection({ items, onChange, errors, folder, types }: { items: MediaItem[]; onChange: (m: MediaItem[]) => void; errors: DraftErrors; folder: string; /** The draft's unit types, by code. */ types: string[] }) {
+  const [type, setType] = useState("");
   const [kind, setKind] = useState("IMAGE");
   const [group, setGroup] = useState("EXTERIOR");
   const [rows, setRows] = useState<{ name: string; pct: number; error?: string }[]>([]);
@@ -309,7 +311,7 @@ function MediaSection({ items, onChange, errors, folder }: { items: MediaItem[];
             handleUploadUrl: "/portal/upload",
             onProgress: (pct) => setRows((r) => r.map((x, j) => (j === i ? { ...x, pct } : x))),
           });
-          added.push({ kind, group: kind === "IMAGE" ? group : "", url: up.url, captionAr: "", captionEn: "", width: up.width, height: up.height });
+          added.push({ kind, group: kind === "IMAGE" ? group : "", url: up.url, captionAr: "", captionEn: "", typologyCode: isTypePlan(kind) && types.includes(type) ? type : "", width: up.width, height: up.height });
           setRows((r) => r.map((x, j) => (j === i ? { ...x, pct: 100 } : x)));
         } catch (e) {
           setRows((r) => r.map((x, j) => (j === i ? { ...x, error: e instanceof Error ? e.message : "تعذّر الرفع" } : x)));
@@ -345,6 +347,19 @@ function MediaSection({ items, onChange, errors, folder }: { items: MediaItem[];
               {PORTAL_PHOTO_GROUPS.map((g) => (
                 <option key={g.value} value={g.value}>
                   {g.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {isTypePlan(kind) && types.length > 0 && (
+          <label className="flex flex-col gap-1.5">
+            <span className="font-medium">النموذج</span>
+            <select className="admin-input" value={types.includes(type) ? type : ""} onChange={(e) => setType(e.target.value)} disabled={busy}>
+              <option value="">للمشروع كله</option>
+              {types.map((code) => (
+                <option key={code} value={code}>
+                  {code}
                 </option>
               ))}
             </select>
@@ -389,6 +404,18 @@ function MediaSection({ items, onChange, errors, folder }: { items: MediaItem[];
                     </option>
                   ))}
                 </select>
+                {isTypePlan(m.kind) && (
+                  <select className="admin-input" aria-label="النموذج" value={typeValue(m, types)} onChange={(e) => update(i, { typologyCode: e.target.value })}>
+                    <option value="">للمشروع كله</option>
+                    {types.map((code) => (
+                      <option key={code} value={code}>
+                        نموذج {code}
+                      </option>
+                    ))}
+                    {/* A code no type has any more stays selected, so the error on the file makes sense. */}
+                    {typeValue(m, types) !== "" && !types.includes(typeValue(m, types)) && <option value={typeValue(m, types)}>{typeValue(m, types)} (مش موجود)</option>}
+                  </select>
+                )}
                 {m.kind === "IMAGE" && (
                   <select className="admin-input" value={m.group} onChange={(e) => update(i, { group: e.target.value })}>
                     {PORTAL_PHOTO_GROUPS.map((g) => (
@@ -426,6 +453,12 @@ function MediaSection({ items, onChange, errors, folder }: { items: MediaItem[];
       )}
     </div>
   );
+}
+
+/** A file's unit type as the list offers it (codes match whatever their case). */
+function typeValue(m: MediaItem, types: string[]): string {
+  const code = m.typologyCode?.trim() ?? "";
+  return types.find((t) => t.toLowerCase() === code.toLowerCase()) ?? code;
 }
 
 function move<T>(list: T[], from: number, to: number) {
@@ -531,7 +564,7 @@ export function ProjectEditor({ id, initial, areas, folder }: { id: string; init
           max={LIMITS.typologies}
           addLabel="+ إضافة نموذج"
           folder={folder}
-          onChange={(typologies) => set({ typologies })}
+          onChange={(typologies) => set({ typologies, media: followRenamedCodes(draft.media, draft.typologies, typologies) })}
           summary={(t) => [t.code, label(TYPOLOGY_FIELDS, "subType", t.subType), t.buaM2 && `${t.buaM2} م²`, price(t.priceFrom, draft.project.currency)].filter(Boolean).join(" · ")}
         />
       </Section>
@@ -554,8 +587,14 @@ export function ProjectEditor({ id, initial, areas, folder }: { id: string; init
         />
       </Section>
 
-      <Section title={`الصور والملفات (${draft.media.length})`} note="صور المشروع (خارجي، داخلي، الإنشاءات)، المساقط، الماستر بلان، والبروشور.">
-        <MediaSection items={draft.media} errors={e} folder={folder} onChange={(media) => set({ media })} />
+      <Section title={`الصور والملفات (${draft.media.length})`} note="صور المشروع (خارجي، داخلي، الإنشاءات)، المساقط، الماستر بلان، والبروشور. المسقط اللي تربطه بنموذج بيظهر على وحدات النموذج ده وعروض أسعارها.">
+        <MediaSection
+          items={draft.media}
+          errors={e}
+          folder={folder}
+          types={[...new Set(draft.typologies.map((t) => String(t.code ?? "").trim()).filter(Boolean))]}
+          onChange={(media) => set({ media })}
+        />
       </Section>
 
       <Section title={`المسافات (${draft.distances.length})`} note="مثلًا: الطريق الدائري · 10 دقايق.">

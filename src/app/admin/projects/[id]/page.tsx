@@ -114,7 +114,7 @@ export default async function EditProjectPage({ params, searchParams }: PageProp
       <UnitList projectId={project.id} items={units} total={unitsTotal} typologies={project.typologies} editing={editingUnit} heldTotal={heldTotal} currency={project.currency} zones={project.zones} />
       <PaymentPlanList projectId={project.id} items={project.paymentPlans} typologies={project.typologies} currency={project.currency} />
       <ZoneList projectId={project.id} items={project.zones} />
-      <MediaList projectId={project.id} items={project.media} />
+      <MediaList projectId={project.id} items={project.media} typologies={project.typologies} />
       <DistanceList projectId={project.id} items={project.distances} />
 
       <section className="admin-panel flex flex-wrap items-center justify-between gap-3">

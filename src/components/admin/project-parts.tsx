@@ -432,7 +432,9 @@ export function ZoneList({ projectId, items }: { projectId: string; items: Maste
 
 // ─── Media ──────────────────────────────────────────────────────────────
 
-export function MediaList({ projectId, items }: { projectId: string; items: Media[] }) {
+export function MediaList({ projectId, items, typologies }: { projectId: string; items: Media[]; typologies: Typology[] }) {
+  const types = typologies.map((t) => ({ value: t.id, label: `${t.code}${t.nameAr ? ` · ${t.nameAr}` : ""}` }));
+  const code = new Map(typologies.map((t) => [t.id, t.code]));
   return (
     <PartList
       id="media"
@@ -448,11 +450,20 @@ export function MediaList({ projectId, items }: { projectId: string; items: Medi
           folder={`projects/${projectId}`}
           kinds={options.mediaKinds.filter((k) => ["IMAGE", "FLOOR_PLAN_2D", "MASTER_PLAN", "LAYOUT_SKETCH", "BROCHURE", "VIDEO"].includes(k.value))}
           groups={options.photoGroups}
+          types={types}
         />
       }
       summary={(m) => (
         <>
           <strong>{options.mediaKinds.find((o) => o.value === m.kind)?.label.split(" (")[0]}</strong>
+          {m.typologyId && code.has(m.typologyId) && (
+            <span className="admin-badge">
+              {/* One flex item, so the space between the words stays. */}
+              <span>
+                نموذج <bdi>{code.get(m.typologyId)}</bdi>
+              </span>
+            </span>
+          )}
           {m.group && <span className="admin-badge">{options.photoGroups.find((o) => o.value === m.group)?.label.split(" (")[0]}</span>}
           <span className="max-w-xs truncate text-xs text-muted" dir="ltr">
             {m.url}
@@ -461,8 +472,9 @@ export function MediaList({ projectId, items }: { projectId: string; items: Medi
       )}
       fields={(m) => (
         <>
-          <Row cols={3}>
+          <Row cols={4}>
             <Select name="kind" label="النوع *" defaultValue={m?.kind ?? "IMAGE"} options={options.mediaKinds} />
+            <Select name="typologyId" label="النموذج" emptyLabel="— للمشروع كله —" defaultValue={m?.typologyId} options={types} hint="للمسقط ورسم التوزيع بس" />
             <Select name="group" label="تبويب الصورة" emptyLabel="— للصور فقط —" defaultValue={m?.group} options={options.photoGroups} />
             <TextField name="sortOrder" type="number" label="الترتيب" defaultValue={m?.sortOrder} />
           </Row>

@@ -51,6 +51,8 @@ export type OfferSnapshot = {
     bedrooms: number | null;
     bathrooms: number | null;
     floorPlan: string | null;
+    /** Whether that plan is the unit type's own, not the whole project's. Missing in offers from before. */
+    floorPlanOfType?: boolean;
   };
   plan: {
     nameAr: string | null;

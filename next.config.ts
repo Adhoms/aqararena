@@ -44,9 +44,11 @@ const nextConfig: NextConfig = {
     ];
   },
   // The routes that print PDFs need @sparticuz/chromium's packed browser, which it loads by path at
-  // run time, so the file tracer can't see it. Keys are route globs (brackets escaped).
+  // run time, so the file tracer can't see it. Two do: /sales/offers/[id]/pdf, and /sales/offers/[id],
+  // whose email action attaches the PDF. Keys are route globs (brackets escaped) matched anywhere in a
+  // route, so this one covers both.
   outputFileTracingIncludes: {
-    "/sales/offers/\\[id\\]/pdf": ["./node_modules/@sparticuz/chromium/bin/**"],
+    "/sales/offers/\\[id\\]": ["./node_modules/@sparticuz/chromium/bin/**"],
   },
   partialPrefetching: true,
   turbopack: {

@@ -18,6 +18,9 @@ import { offerMessage, telegramShareUrl, whatsappNumber, whatsappShareUrl } from
 
 export const metadata: Metadata = { title: "عرض سعر" };
 
+// The email action on this page may print the offer's PDF first (lib/sales/pdf.ts, up to 45 s).
+export const maxDuration = 60;
+
 const CHANNELS = { WHATSAPP: "واتساب", TELEGRAM: "تليجرام", EMAIL: "إيميل", DEVICE: "مشاركة من الموبايل" } as const;
 const pct = (n: number) => <bdi dir="ltr">{Number(n.toFixed(2))}%</bdi>;
 

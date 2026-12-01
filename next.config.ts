@@ -49,6 +49,8 @@ const nextConfig: NextConfig = {
   // route, so this one covers both.
   outputFileTracingIncludes: {
     "/sales/offers/\\[id\\]": ["./node_modules/@sparticuz/chromium/bin/**"],
+    // TEMPORARY, this branch only: the preview check of server PDFs.
+    "/api/pdf-check": ["./node_modules/@sparticuz/chromium/bin/**"],
   },
   partialPrefetching: true,
   turbopack: {

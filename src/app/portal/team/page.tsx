@@ -6,6 +6,7 @@ import { PortalShell } from "@/components/portal/portal-shell";
 import { AdminForm, ConfirmForm } from "@/components/admin/admin-form";
 import { Panel, Row, Select, TextField } from "@/components/admin/fields";
 import { createSalesAccount, resetSalesPassword, saveHoldHours, saveOfferSettings, setSalesStatus, updateSalesAccount } from "../team-actions";
+import { freeYearState } from "@/lib/sales/free-year";
 import { HOLD_HOURS_MAX, HOLD_HOURS_MIN } from "@/lib/sales/holds";
 import { DISCOUNT_CAP, OFFER_VALIDITY_MAX, OFFER_VALIDITY_MIN } from "@/lib/sales/offers";
 import { HOURS_NOUN, countAr, formatCountAr, formatDateAr } from "@/lib/format";
@@ -40,7 +41,7 @@ async function SalesOff({ company, developerId }: { company: string; developerId
       <section className="admin-panel flex flex-col items-start gap-3">
         <h2 className="font-display text-xl">AqarArena Sales مش مفعّل لشركتك</h2>
         <p className="text-sm text-muted">
-          أداة لفريق مبيعاتك: بحث في المخزون، وحجز مؤقت، وعروض أسعار، ومقارنات، وعملاء. كلّمنا عشان نفعّلها، وبعدها تضيف فريقك من هنا.
+          أداة لفريق مبيعاتك: بحث في المخزون، وحجز مؤقت، وعروض أسعار، ومقارنات، وعملاء. أول سنة مجانًا. كلّمنا عشان نفعّلها، وبعدها تضيف فريقك من هنا.
         </p>
         {team > 0 && (
           <p className="text-sm">
@@ -63,6 +64,7 @@ async function SalesOff({ company, developerId }: { company: string; developerId
 export default async function PortalTeamPage() {
   const me = await requireAccount();
   if (!me.developer.salesEnabled) return <SalesOff company={me.developer.nameAr} developerId={me.developerId} />;
+  const free = freeYearState(me.developer.salesFreeUntil, new Date());
   const [team, developer] = await Promise.all([
     db.salesAccount.findMany({ where: { developerId: me.developerId }, orderBy: [{ status: "asc" }, { nameAr: "asc" }] }),
     db.developer.findUniqueOrThrow({ where: { id: me.developerId }, select: { holdHours: true, offerValidityDays: true, agentDiscountPct: true, leadDiscountPct: true } }),
@@ -75,6 +77,11 @@ export default async function PortalTeamPage() {
         <p className="text-muted">
           كل سيلز بيدخل من <span dir="ltr">{SITE_URL.replace(/^https?:\/\//, "")}/sales</span> باسم مستخدم وكلمة مرور خاصين بيه، وبيشوف مشروعات شركتك بس. «قائد الفريق» بيشوف شغل الفريق كله. الاسم والأرقام هنا بتظهر على عروض الأسعار اللي السيلز بيبعتها.
         </p>
+        {free && !free.over && me.developer.salesFreeUntil && (
+          <p>
+            أول سنة مجانًا، لحد <b>{formatDateAr(me.developer.salesFreeUntil, "long")}</b>.
+          </p>
+        )}
       </section>
 
       <Panel title="مدة الحجز المؤقت">

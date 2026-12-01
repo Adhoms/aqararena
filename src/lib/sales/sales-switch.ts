@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { freeYearEnd } from "./free-year";
 import { isBusy, isDeadlock } from "./hold-errors";
 import { limitLockWait, releaseHoldsOfCompany, TX_OPTIONS } from "./hold-service";
 
@@ -20,7 +21,11 @@ export async function setSalesEnabled(developerId: string, enabled: boolean, now
         await limitLockWait(tx);
         const { count } = await tx.developer.updateMany({ where: { id: developerId }, data: { salesEnabled: enabled } });
         if (!count) return null;
-        if (enabled) return 0;
+        if (enabled) {
+          // The first time only: turning it off and on again doesn't start another free year.
+          await tx.developer.updateMany({ where: { id: developerId, salesFreeUntil: null }, data: { salesFreeUntil: freeYearEnd(now) } });
+          return 0;
+        }
         // The accounts next, in id order: a hold or an offer being made right now has its account
         // share-locked, so this waits for it and the release below sees it; one that starts later waits
         // here, then reads the switch off (salesIsOn). NO KEY UPDATE is enough for that (it conflicts with

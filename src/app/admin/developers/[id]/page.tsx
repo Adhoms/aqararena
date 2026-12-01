@@ -1,12 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { HOLDS_NOUN, countAr, formatCountAr } from "@/lib/format";
+import { DAYS_NOUN, HOLDS_NOUN, countAr, formatCountAr, formatDateAr } from "@/lib/format";
+import { freeYearState } from "@/lib/sales/free-year";
 import { liveHoldWhere } from "@/lib/sales/hold-service";
 import { requireAdmin } from "@/lib/admin/auth";
-import { deleteDeveloper, setDeveloperSales } from "@/app/admin/actions";
+import { deleteDeveloper, saveSalesFreeUntil, setDeveloperSales } from "@/app/admin/actions";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AdminForm, DeleteButton } from "@/components/admin/admin-form";
+import { TextField } from "@/components/admin/fields";
+import { isoDate } from "@/components/admin/project-form";
 import { DeveloperForm } from "@/components/admin/developer-form";
 
 export default async function EditDeveloperPage({ params, searchParams }: PageProps<"/admin/developers/[id]">) {
@@ -23,6 +26,7 @@ export default async function EditDeveloperPage({ params, searchParams }: PagePr
     db.unitHold.count({ where: { ...liveHoldWhere(), salesAccount: { developerId: id } } }),
   ]);
   const salesOn = developer.salesEnabled;
+  const free = freeYearState(developer.salesFreeUntil, new Date());
 
   return (
     <AdminShell
@@ -77,6 +81,20 @@ export default async function EditDeveloperPage({ params, searchParams }: PagePr
           <input type="hidden" name="id" value={developer.id} />
           <input type="hidden" name="enabled" value={salesOn ? "off" : "on"} />
         </AdminForm>
+        <div className="flex flex-col gap-3 border-t border-divider pt-4">
+          <p className="text-sm">
+            {free === null || !developer.salesFreeUntil
+              ? "أول سنة مجانًا، وبتبدأ من أول تفعيل."
+              : free.over
+                ? `السنة المجانية خلصت يوم ${formatDateAr(developer.salesFreeUntil, "long")}.`
+                : `السنة المجانية لحد ${formatDateAr(developer.salesFreeUntil, "long")} (${free.days === 0 ? "آخر يوم" : `فاضل ${countAr(free.days, DAYS_NOUN)}`}).`}{" "}
+            <span className="text-muted">الخدمة مش بتقف لوحدها بعدها.</span>
+          </p>
+          <AdminForm key={isoDate(developer.salesFreeUntil)} action={saveSalesFreeUntil} submitLabel="تغيير التاريخ" submitClassName="admin-btn-ghost">
+            <input type="hidden" name="id" value={developer.id} />
+            <TextField name="salesFreeUntil" type="date" label="آخر يوم في السنة المجانية" defaultValue={isoDate(developer.salesFreeUntil)} />
+          </AdminForm>
+        </div>
       </section>
       <section className="admin-panel flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">حذف المطور يحذف كل مشروعاته وبياناتها.</p>

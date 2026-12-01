@@ -98,6 +98,18 @@ export async function setDeveloperSales(_: FormState, data: FormData): Promise<F
   return { ok: true, message: result.released ? `${result.message} واتلغى ${countAr(result.released, HOLDS_NOUN)}` : result.message };
 }
 
+/** Moves the last day of a company's free year of Sales (or clears it). */
+export async function saveSalesFreeUntil(_: FormState, data: FormData): Promise<FormState> {
+  await requireAdmin();
+  const f = new FormReader(data);
+  const id = f.id("id");
+  const salesFreeUntil = f.date("salesFreeUntil");
+  if (!f.ok || !id) return f.result();
+  await db.developer.update({ where: { id }, data: { salesFreeUntil } });
+  revalidatePath(`/admin/developers/${id}`);
+  return SAVED;
+}
+
 export async function deleteDeveloper(data: FormData) {
   await requireAdmin();
   const id = new FormReader(data).id("id");

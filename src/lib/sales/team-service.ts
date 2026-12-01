@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { releaseExpiredOnLoad, salesHoldWhere } from "./hold-service";
+import { salesValue, salesValueBy, type SaleGroup } from "./sale-price";
 import { companyHoldWhere, salesOfferWhere, salesUnitWhere, type ScopeActor } from "./scope";
 import { periodBefore, projectRows, sinceDays, soldBetween, soldSince, TEAM_DAYS, teamRows, type ActivityDays, type TeamCounts, type TeamRow } from "./team";
 
@@ -10,6 +11,13 @@ import { periodBefore, projectRows, sinceDays, soldBetween, soldSince, TEAM_DAYS
 
 const byAccount = (rows: { salesAccountId: string; _count: { _all: number } }[]) => new Map(rows.map((r) => [r.salesAccountId, r._count._all]));
 const byUnit = (rows: { unitId: string | null; _count: { _all: number } }[]) => new Map(rows.flatMap((r) => (r.unitId ? [[r.unitId, r._count._all] as const] : [])));
+
+/** Some sales of one currency, as the value totals read them. */
+const saleGroup = (r: { saleCurrency: SaleGroup["currency"]; _sum: { salePrice: Prisma.Decimal | null }; _count: { _all: number } }): SaleGroup => ({
+  currency: r.saleCurrency,
+  total: Number(r._sum.salePrice ?? 0),
+  sales: r._count._all,
+});
 
 /** What each figure counts, for one company since `since`. */
 function figureWheres(developerId: string, since: Date, now: Date) {
@@ -50,19 +58,20 @@ const unitSelect = { select: { building: true, unitNumber: true, typology: { sel
 
 /**
  * A company's sales activity for its portal account (`developerId` is the signed-in account's own): totals
- * beside the period before, each salesperson, each project, the live holds and the latest sales.
+ * and sales value beside the period before, each salesperson, each project, the live holds and the latest sales.
  */
 export async function companyActivity(developerId: string, days: ActivityDays, now = new Date()) {
   await releaseExpiredOnLoad(companyHoldWhere(developerId), now);
   const since = sinceDays(now, days);
   const where = figureWheres(developerId, since, now);
   const before = periodBefore(now, days);
-  const [rows, offers, holds, sales, live] = await Promise.all([
+  const [rows, offers, holds, sales, live, sold] = await Promise.all([
     salespeople(developerId, days, now),
     db.salesOffer.groupBy({ by: ["unitId"], where: where.offers, _count: { _all: true } }),
     db.unitHold.groupBy({ by: ["unitId"], where: where.holds, _count: { _all: true } }),
     db.unitHold.groupBy({ by: ["unitId"], where: where.sales, _count: { _all: true } }),
     db.unitHold.groupBy({ by: ["unitId"], where: where.live, _count: { _all: true } }),
+    db.unitHold.groupBy({ by: ["salesAccountId", "unitId", "saleCurrency"], where: where.sales, _sum: { salePrice: true }, _count: { _all: true } }),
   ]);
   const counts: TeamCounts = { offers: byUnit(offers), holds: byUnit(holds), sales: byUnit(sales), live: byUnit(live) };
   const unitIds = [...new Set(Object.values(counts).flatMap((m) => [...m.keys()]))];
@@ -70,10 +79,13 @@ export async function companyActivity(developerId: string, days: ActivityDays, n
   const units = unitIds.length
     ? await db.unit.findMany({ where: { id: { in: unitIds }, typology: { project: { developerId } } }, select: { id: true, typology: { select: { project: { select: { id: true, nameAr: true } } } } } })
     : [];
-  const [offersBefore, holdsBefore, salesBefore, pending, liveHolds, recentSales] = await Promise.all([
+  const projectOf = new Map(units.map((u) => [u.id, u.typology.project.id]));
+  const soldGroups = sold.map((r) => ({ ...saleGroup(r), salesAccountId: r.salesAccountId, unitId: r.unitId }));
+  const [offersBefore, holdsBefore, salesBefore, soldBefore, pending, liveHolds, recentSales] = await Promise.all([
     db.salesOffer.count({ where: { ...salesOfferWhere(developerId), wasIssued: true, issuedAt: { gte: before.from, lt: before.to } } }),
     db.unitHold.count({ where: { ...companyHoldWhere(developerId), createdAt: { gte: before.from, lt: before.to } } }),
     db.unitHold.count({ where: { ...companyHoldWhere(developerId), ...soldBetween(before.from, before.to) } }),
+    db.unitHold.groupBy({ by: ["saleCurrency"], where: { ...companyHoldWhere(developerId), ...soldBetween(before.from, before.to) }, _sum: { salePrice: true }, _count: { _all: true } }),
     db.salesOffer.count({ where: { ...salesOfferWhere(developerId), status: "PENDING_APPROVAL" } }),
     db.unitHold.findMany({
       where: where.live,
@@ -95,6 +107,12 @@ export async function companyActivity(developerId: string, days: ActivityDays, n
       counts,
     ),
     before: { offers: offersBefore, holds: holdsBefore, sales: salesBefore },
+    value: {
+      total: salesValue(soldGroups),
+      before: salesValue(soldBefore.map(saleGroup)),
+      byAccount: salesValueBy(soldGroups, (g) => g.salesAccountId),
+      byProject: salesValueBy(soldGroups, (g) => projectOf.get(g.unitId)),
+    },
     pending,
     liveHolds,
     recentSales,

@@ -1,188 +1,33 @@
 import type { ReactNode } from "react";
-import { MarkedPlan } from "@/components/sales/marked-plan";
 import { currencyAr, fill } from "@/lib/format";
 import { addMonths, monthsBetween, pageRows, type ScheduleRow } from "@/lib/catalog/schedule";
 import { INSTALLMENTS_PER_YEAR } from "@/lib/property";
 import { scheduleDate } from "@/lib/sales/offer-copy";
 import type { OfferLanguage } from "@/lib/sales/offers";
+import { Logo, isDiscounted, typeTitle } from "./brochure-sheets";
 import type { OfferCtx } from "./context";
-import { Amount, Fact, Filled, Ltr, Sheet } from "./sheet";
+import { Amount, Ltr, Sheet } from "./sheet";
 
-// The offer's middle sheets (spec section 7): the master plan with the unit's zone, the unit with its
-// price and floor plan, and the payment schedule over as many sheets as it needs.
+// The offer's payment schedule (spec section 7): the plan's terms, the figures, and the rows over as many
+// sheets as they need. The sheets before it are in brochure-sheets.tsx.
 
 /** The payment due at handover, on plans laid out from their terms. */
 const DELIVERY_PAYMENT: Record<OfferLanguage, string> = { ar: "دفعة الاستلام", en: "Delivery payment" };
-
-/** The client pays less than the unit's price: a cash discount, the offer's own discount, or both. */
-export const isDiscounted = (snap: OfferCtx["snap"]) => (snap.plan.cash && (snap.plan.cashDiscountPct ?? 0) > 0) || snap.discountPct > 0;
 
 /** The plan's name as the client reads it. */
 const planName = (ctx: OfferCtx) =>
   ctx.pick(ctx.snap.plan.nameAr, ctx.snap.plan.nameEn) || (ctx.snap.plan.custom ? ctx.c.customPlan : ctx.label("frequency", ctx.snap.plan.frequency));
 
-export function MasterPlanSheet({ ctx }: { ctx: OfferCtx }) {
-  const { snap, c } = ctx;
-  const p = snap.project;
-  if (!p.masterPlan) return null;
-  const zone = p.zone && { x: p.zone.x, y: p.zone.y, w: p.zone.w, h: p.zone.h, label: ctx.pick(p.zone.nameAr, p.zone.nameEn) };
-  return (
-    <Sheet label={c.masterPlan} className="flex flex-col gap-[1.8cqw] bg-plan p-[3.5cqw]">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-[3cqw] gap-y-[0.6cqw]">
-        <h2 className="t-lg t-display m-0">
-          {c.masterPlan} · {ctx.pick(p.nameAr, p.nameEn)}
-        </h2>
-        <p className="t-sm m-0 flex items-center gap-[0.8cqw] text-body">
-          {zone && <span aria-hidden="true" className="inline-block size-[max(12px,1.2cqw)] rounded-[3px] border-2 border-brass-light bg-brass-light/30" />}
-          {zone ? fill(c.zoneMarked, { zone: zone.label }) : c.zoneUnknown}
-        </p>
-      </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center">
-        <MarkedPlan
-          image={p.masterPlan}
-          zone={zone}
-          alt={`${c.masterPlan}: ${ctx.pick(p.nameAr, p.nameEn)}`}
-          className="overflow-hidden rounded-[1.2cqw] md:[--plan-max-h:49cqw]"
-        />
-      </div>
-    </Sheet>
-  );
-}
-
-function PriceLine({ label, children, strong = false }: { label: string; children: ReactNode; strong?: boolean }) {
-  return (
-    <div className="flex items-baseline justify-between gap-[2cqw]">
-      <dt className={strong ? "t-sm font-medium text-ink" : "t-sm text-muted"}>{label}</dt>
-      <dd className="m-0">{children}</dd>
-    </div>
-  );
-}
-
-export function UnitSheet({ ctx }: { ctx: OfferCtx }) {
-  const { snap, c } = ctx;
-  const u = snap.unit;
-  const m2 = (v: number | null) => (v ? <Filled template={c.unit.m2} n={<Ltr>{ctx.num(v)}</Ltr>} /> : null);
-  const count = (v: number | null) => (v === null ? null : <Ltr>{ctx.num(v)}</Ltr>);
-  const typeName = ctx.pick(u.typeNameAr, u.typeNameEn);
-  const facts: [string, ReactNode][] = [
-    [c.unit.type, ctx.subType(u.subType)],
-    [
-      c.unit.model,
-      <>
-        <Ltr>{u.typeCode}</Ltr>
-        {typeName && ` · ${typeName}`}
-      </>,
-    ],
-    [c.unit.area, m2(u.buaM2)],
-    [c.unit.floor, u.floor === null ? null : u.floor === 0 ? c.unit.ground : count(u.floor)],
-    [c.unit.bedrooms, count(u.bedrooms)],
-    [c.unit.bathrooms, count(u.bathrooms)],
-    [c.unit.garden, m2(u.gardenM2)],
-    [c.unit.roof, m2(u.roofM2)],
-    [c.unit.terrace, m2(u.terraceM2)],
-    [c.unit.view, u.view ? ctx.label("unitViews", u.view) : null],
-    [c.unit.orientation, u.orientation ? ctx.label("orientations", u.orientation) : null],
-    [c.unit.finishing, ctx.label("finishing", u.finishing)],
-  ];
-  const cash = snap.plan.cash && snap.plan.cashDiscountPct ? snap.plan.cashDiscountPct : 0;
-  const discounted = isDiscounted(snap);
-  return (
-    <Sheet label={c.unit.title} className={`grid grid-cols-1 ${u.floorPlan ? "md:grid-cols-[1.15fr_1fr]" : ""}`}>
-      <div className="flex min-h-0 flex-col gap-[2.2cqw] p-[4cqw]">
-        <div className="flex flex-col gap-[0.4cqw]">
-          <h2 className="t-xl t-display m-0">
-            {c.unit.title} <Ltr>{u.label}</Ltr>
-          </h2>
-          <p className="t-sm m-0 text-muted">{ctx.pick(snap.project.nameAr, snap.project.nameEn)}</p>
-        </div>
-        <dl className="m-0 grid grid-cols-2 gap-x-[2.6cqw] gap-y-[1.4cqw] sm:grid-cols-3">
-          {facts
-            .filter(([, v]) => v !== null && v !== undefined && v !== "")
-            .map(([label, value]) => (
-              <Fact key={label} label={label}>
-                {value}
-              </Fact>
-            ))}
-        </dl>
-        <dl className="m-0 mt-auto flex flex-col gap-[0.9cqw] rounded-[1.4cqw] bg-ground p-[2.2cqw] tabular-nums">
-          {discounted ? (
-            <>
-              <PriceLine label={c.listPrice}>
-                <span className="t-md text-muted line-through decoration-1">
-                  <Amount ctx={ctx} value={snap.listPrice} />
-                </span>
-              </PriceLine>
-              {cash > 0 && (
-                <PriceLine label={c.cashDiscount}>
-                  <span className="t-md font-medium text-brass">
-                    <Ltr>{`- ${ctx.pct(cash)}`}</Ltr>
-                  </span>
-                </PriceLine>
-              )}
-              {snap.discountPct > 0 && (
-                <PriceLine label={c.discount}>
-                  <span className="t-md font-medium text-brass">
-                    <Ltr>{`- ${ctx.pct(snap.discountPct)}`}</Ltr>
-                  </span>
-                </PriceLine>
-              )}
-              <PriceLine label={c.netPrice} strong>
-                <span className="t-xl font-display font-normal text-brand">
-                  <Amount ctx={ctx} value={snap.price} />
-                </span>
-              </PriceLine>
-            </>
-          ) : (
-            <PriceLine label={c.price} strong>
-              <span className="t-xl font-display font-normal text-brand">
-                <Amount ctx={ctx} value={snap.price} />
-              </span>
-            </PriceLine>
-          )}
-          <div className="t-xs flex flex-wrap justify-between gap-x-[2cqw] gap-y-[0.4cqw] text-muted">
-            <span>
-              {c.plan}: <span className="text-body">{planName(ctx)}</span>
-            </span>
-            {snap.schedule.maintenance > 0 && (
-              <span>
-                {c.maintenanceOnly}:{" "}
-                <span className="text-body">
-                  <Amount ctx={ctx} value={snap.schedule.maintenance} />
-                </span>
-              </span>
-            )}
-          </div>
-        </dl>
-      </div>
-      {u.floorPlan && (
-        <figure className="m-0 flex min-h-0 flex-col gap-[1cqw] bg-white p-[3cqw]">
-          {/* eslint-disable-next-line @next/next/no-img-element -- uploaded floor plan; lazy on screen, loaded before printing */}
-          <img src={u.floorPlan} alt={c.unit.floorPlan} loading="lazy" className="pic-edge max-h-[70vh] min-h-0 w-full flex-1 rounded-[0.8cqw] object-contain md:max-h-none" />
-          <figcaption className="t-xs text-muted">
-            {u.floorPlanOfType ? (
-              <>
-                {c.unit.floorPlan} · <Ltr>{u.typeCode}</Ltr>
-              </>
-            ) : (
-              c.unit.projectPlan
-            )}
-          </figcaption>
-        </figure>
-      )}
-    </Sheet>
-  );
-}
-
 /**
- * Rows per schedule sheet, measured on a 297 mm sheet: the first also has the plan's totals, and the
- * last one the totals row and the cheque count, which fit under a full sheet of rows with room to spare.
+ * Rows per schedule sheet, measured on a 297 mm sheet: the first also has the plan's terms and totals, and
+ * the last one the totals row and the cheque count, which fit under a full sheet of rows with room to spare.
  */
 export const FIRST_SHEET_ROWS = 13;
-export const NEXT_SHEET_ROWS = 16;
+export const NEXT_SHEET_ROWS = 18;
 
 /**
  * The schedule's rows by sheet: as few sheets as hold them, the rows shared as evenly as the first
- * sheet's smaller size allows (14 rows: 7 and 7, not 13 and 1; 34 rows: 12, 11, 11).
+ * sheet's smaller size allows (14 rows: 7 and 7, not 13 and 1).
  */
 export function scheduleSheets<T>(rows: T[]): T[][] {
   if (rows.length <= FIRST_SHEET_ROWS) return [rows];
@@ -226,38 +71,66 @@ export function ScheduleSheet({ ctx, rows, first, last, page, pages }: { ctx: Of
   const { snap, c } = ctx;
   const s = snap.schedule;
   const col = c.columns;
+  const meta = c.brochure.planMeta;
   const currency = ctx.language === "ar" ? currencyAr(snap.currency) : snap.currency;
   const title = first ? c.schedule : c.continued;
   const n = (v: number) => <Ltr>{ctx.num(v)}</Ltr>;
   const p = (v: number) => <Ltr>{ctx.pct(v)}</Ltr>;
+  const term = snap.plan.cash ? meta.cash : snap.plan.custom ? c.customPlan : ctx.label("frequency", snap.plan.frequency);
+  const facts: [string, ReactNode][] = [
+    [meta.plan, planName(ctx)],
+    [meta.term, term],
+    ...(snap.plan.years > 0 ? ([[meta.duration, fill(meta.years, { n: ctx.num(snap.plan.years) })]] as [string, ReactNode][]) : []),
+    [meta.issuance, ctx.issued],
+  ];
+  const figures: [string, ReactNode][] = [
+    [isDiscounted(snap) ? c.netPrice : c.price, <Amount key="price" ctx={ctx} value={s.price} />],
+    [c.maintenanceOnly, s.maintenance > 0 ? <Amount key="maintenance" ctx={ctx} value={s.maintenance} /> : "—"],
+    [
+      col.total,
+      <span key="total" style={{ color: "var(--o-accent)" }}>
+        <Amount ctx={ctx} value={s.total} />
+      </span>,
+    ],
+  ];
   return (
-    <Sheet label={pages > 1 ? `${title} (${page}/${pages})` : title} className="flex flex-col gap-[1.6cqw] p-[3.5cqw]">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-[3cqw] gap-y-[0.4cqw] md:flex-nowrap">
-        <h2 className="t-lg t-display m-0 shrink-0">{title}</h2>
-        {/* One line on a sheet, whatever the project's name: a second line would push the last row off the page. */}
-        <p className="t-sm m-0 min-w-0 text-muted md:truncate">
-          <Ltr>{snap.unit.label}</Ltr> · {ctx.pick(snap.project.nameAr, snap.project.nameEn)} · {planName(ctx)}
-          {pages > 1 && (
-            <>
-              {" "}
-              · <Ltr>{`${page}/${pages}`}</Ltr>
-            </>
-          )}
-        </p>
+    <Sheet label={pages > 1 ? `${title} (${page}/${pages})` : title} className="flex flex-col gap-[1.4cqw] p-[3.4cqw]">
+      <div className="flex items-start justify-between gap-[3cqw]">
+        <div className="flex min-w-0 flex-col gap-[0.4cqw]">
+          <p className="o-label m-0">
+            {title}
+            {pages > 1 && (
+              <>
+                {" "}
+                · <Ltr>{`${page}/${pages}`}</Ltr>
+              </>
+            )}
+          </p>
+          <h2 className="o-display o-caps t-lg m-0" style={{ color: "var(--o-ink)" }}>
+            {typeTitle(ctx)} <Ltr>{snap.unit.label}</Ltr> · {ctx.pick(snap.project.nameAr, snap.project.nameEn)}
+          </h2>
+        </div>
+        <Logo ctx={ctx} className="h-[4cqw] min-h-9 w-[11cqw] min-w-24 rounded-[0.7cqw] p-[0.5cqw] ring-1 ring-[var(--o-line)]" />
       </div>
       {first && (
-        <dl className="m-0 grid grid-cols-2 gap-[1.2cqw] rounded-[1.4cqw] bg-ground p-[1.6cqw_2.2cqw] sm:grid-cols-4">
-          <Fact label={isDiscounted(snap) ? c.netPrice : c.price}>
-            <Amount ctx={ctx} value={s.price} />
-          </Fact>
-          <Fact label={c.maintenanceOnly}>{s.maintenance > 0 ? <Amount ctx={ctx} value={s.maintenance} /> : "—"}</Fact>
-          <Fact label={col.total}>
-            <span className="text-brand">
-              <Amount ctx={ctx} value={s.total} />
-            </span>
-          </Fact>
-          <Fact label={c.issued}>{ctx.issued}</Fact>
-        </dl>
+        <>
+          <dl className="m-0 grid grid-cols-2 gap-x-[3cqw] gap-y-[0.8cqw] sm:grid-cols-4">
+            {facts.map(([label, value]) => (
+              <div key={label} className="flex min-w-0 flex-col gap-[0.2cqw]">
+                <dt className="o-label">{label}</dt>
+                <dd className="t-sm m-0 font-medium">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <dl className="m-0 grid grid-cols-2 gap-[1.2cqw] rounded-[1.2cqw] p-[1.4cqw_2cqw] sm:grid-cols-3" style={{ background: "var(--o-tint)" }}>
+            {figures.map(([label, value]) => (
+              <div key={label} className="flex min-w-0 flex-col gap-[0.2cqw]">
+                <dt className="o-label">{label}</dt>
+                <dd className="t-md m-0 font-medium">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
       )}
       <div className="overflow-x-auto md:overflow-visible">
         <table className="offer-table t-xs min-w-[640px] md:min-w-0">
@@ -281,7 +154,7 @@ export function ScheduleSheet({ ctx, rows, first, last, page, pages }: { ctx: Of
                 <td>{scheduleDate(addMonths(ctx.issuedIso, r.monthOffset), ctx.language)}</td>
                 <td>{r.amount ? n(r.amount) : "—"}</td>
                 <td>{r.amount ? p(r.pct) : "—"}</td>
-                <td className="text-brass">{p(r.cumulativePct)}</td>
+                <td style={{ color: "var(--o-accent)" }}>{p(r.cumulativePct)}</td>
                 <td>{r.maintenance ? n(r.maintenance) : "—"}</td>
                 <td className="font-medium">{n(r.total)}</td>
               </tr>
@@ -302,11 +175,10 @@ export function ScheduleSheet({ ctx, rows, first, last, page, pages }: { ctx: Of
           )}
         </table>
       </div>
-      {last && (
-        <p className="t-xs m-0 mt-auto text-muted">
-          {fill(c.cheques, { payments: ctx.num(s.payments), maintenance: ctx.num(s.maintenancePayments), all: ctx.num(s.payments + s.maintenancePayments) })}
-        </p>
-      )}
+      <div className="t-xs mt-auto flex flex-wrap items-end justify-between gap-x-[3cqw]" style={{ color: "var(--o-muted)" }}>
+        <p className="m-0">{last && fill(c.cheques, { payments: ctx.num(s.payments), maintenance: ctx.num(s.maintenancePayments), all: ctx.num(s.payments + s.maintenancePayments) })}</p>
+        <p className="m-0">{c.by}</p>
+      </div>
     </Sheet>
   );
 }

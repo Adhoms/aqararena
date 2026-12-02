@@ -30,6 +30,8 @@ export function readDeveloper(f: FormReader) {
     aboutAr: f.text("aboutAr"),
     aboutEn: f.text("aboutEn"),
     logoUrl: f.url("logoUrl"),
+    brandColor: f.color("brandColor"),
+    accentColor: f.color("accentColor"),
     website: f.url("website"),
     hotline: f.text("hotline", { max: 40 }),
     salesPhone: f.text("salesPhone", { max: 40 }),

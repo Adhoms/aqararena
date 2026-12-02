@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Alexandria, IBM_Plex_Sans_Arabic } from "next/font/google";
+import { Alexandria, Cormorant_Garamond, DM_Sans, IBM_Plex_Sans_Arabic } from "next/font/google";
 import { publicOffer } from "@/components/offer/load";
 import { fill } from "@/lib/format";
 import { OFFER_COPY } from "@/lib/sales/offer-copy";
@@ -10,6 +10,9 @@ import "./offer.css";
 // of its own (and the function no system fonts), so the offer must never fall back to one.
 const plexArabic = IBM_Plex_Sans_Arabic({ variable: "--font-plex-arabic", subsets: ["arabic", "latin"], weight: ["400", "500", "600"] });
 const alexandria = Alexandria({ variable: "--font-alexandria", subsets: ["arabic", "latin"], weight: ["300", "400", "500"] });
+// An English offer's own faces: a classic serif for titles and a clean sans for the text.
+const offerSerif = Cormorant_Garamond({ variable: "--font-offer-serif", subsets: ["latin"], weight: ["400", "500", "600"] });
+const offerSans = DM_Sans({ variable: "--font-offer-sans", subsets: ["latin"], weight: ["400", "500", "600"] });
 
 // Every offer is read from the database per request, and the page waits for it: no Suspense, no
 // placeholder, so a link that doesn't open an offer never flashes an empty sheet first.
@@ -43,7 +46,7 @@ export default async function OfferLayout({ children, params }: LayoutProps<"/o/
   const offer = await publicOffer((await params).token);
   const language = offer?.language ?? "ar";
   return (
-    <html lang={language} dir={language === "ar" ? "rtl" : "ltr"} className={`${plexArabic.variable} ${alexandria.variable} antialiased`}>
+    <html lang={language} dir={language === "ar" ? "rtl" : "ltr"} className={`${plexArabic.variable} ${alexandria.variable} ${offerSerif.variable} ${offerSans.variable} antialiased`}>
       <body className="min-h-dvh bg-ground font-sans leading-relaxed text-ink print:bg-white">{children}</body>
     </html>
   );

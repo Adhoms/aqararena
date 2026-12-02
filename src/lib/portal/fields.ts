@@ -104,6 +104,8 @@ export const PROFILE_FIELDS: { title: string; fields: FieldDef[] }[] = [
       { key: "nameEn", label: "الاسم بالإنجليزية", type: "text", required: true, dir: "ltr", span: 2 },
       { key: "foundedYear", label: "سنة التأسيس", type: "number" },
       { key: "logoUrl", label: "الشعار", type: "image", span: 4 },
+      { key: "brandColor", label: "اللون الأساسي", type: "text", dir: "ltr", span: 2, hint: "لون غلاف عروض الأسعار، مثل #0B3A44" },
+      { key: "accentColor", label: "اللون المميّز", type: "text", dir: "ltr", span: 2, hint: "لون العناوين والأرقام في العرض، مثل #C9A36B" },
       { key: "aboutAr", label: "نبذة بالعربية", type: "textarea", span: 2 },
       { key: "aboutEn", label: "نبذة بالإنجليزية", type: "textarea", dir: "ltr", span: 2 },
     ],

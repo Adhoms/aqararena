@@ -59,6 +59,7 @@ The goal of each phase is something real users can open.
 - [ ] Notices while Sales is closed: phone push, and emails for a hold about to end (needs a scheduled job)
 - [x] AqarArena Sales is free for a company's first year: the last free day is set when the admin first turns it on and can be changed; nothing turns off by itself. The price after it isn't set yet
 - [x] The price of each sale is stored when its hold is confirmed (the client's latest valid offer, else the list price), and the portal's activity page shows sales value for the period and the one before, per salesperson and per project, pounds and dollars apart; older sales have no price
+- [x] The client's offer as a brochure, in the order of a developer's own (cover, project, master plan with numbered zones, zone, unit and price, type, floor plan, photographs, schedule, closing), English first and Arabic mirrored, drawn in each developer's own colours and logo (two colours per developer: admin, portal, Excel). Offers issued before keep the shorter set of sheets they were made with
 - [ ] Subscription tiers (Basic / Pro / Enterprise) and featured listings
 
 ## Phase 3: Later

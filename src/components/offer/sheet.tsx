@@ -1,11 +1,11 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { currencyAr, formatMoney, formatNumber } from "@/lib/format";
 import type { OfferCtx } from "./context";
 
-/** One 16:10 page of the offer. */
-export function Sheet({ children, className = "", label }: { children: ReactNode; className?: string; label: string }) {
+/** One landscape page of the offer (offer.css), in the document's colours. */
+export function Sheet({ children, className = "", label, style }: { children: ReactNode; className?: string; label: string; style?: CSSProperties }) {
   return (
-    <section aria-label={label} className={`offer-sheet ${className}`}>
+    <section aria-label={label} className={`offer-sheet ${className}`} style={style}>
       {children}
     </section>
   );

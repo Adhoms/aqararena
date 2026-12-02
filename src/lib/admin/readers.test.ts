@@ -1,6 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FEDDAN_M2, keepLandArea, landFeddanOf } from "./readers";
+import { FormReader } from "./form";
+import { FEDDAN_M2, keepLandArea, landFeddanOf, readDeveloper } from "./readers";
+
+/** A developer form with the two names it needs, plus `extra`. */
+const developerForm = (extra: Record<string, string>) => {
+  const data = new FormData();
+  for (const [k, v] of Object.entries({ nameAr: "مطور", nameEn: "Developer", ...extra })) data.set(k, v);
+  return new FormReader(data);
+};
+
+test("a developer's colours are saved as #rrggbb, or left empty", () => {
+  const f = developerForm({ brandColor: " #0B3A44 ", accentColor: "" });
+  const values = readDeveloper(f);
+  assert.ok(f.ok);
+  assert.equal(values.brandColor, "#0b3a44");
+  assert.equal(values.accentColor, null);
+});
+
+test("a colour that isn't one is refused, naming the field", () => {
+  const f = developerForm({ brandColor: "teal", accentColor: "#12" });
+  readDeveloper(f);
+  assert.equal(f.ok, false);
+  assert.deepEqual(Object.keys(f.errors).sort(), ["accentColor", "brandColor"]);
+});
 
 /** What the form posts for a stored area, read back. */
 const resaved = (m2: number) => Math.round(landFeddanOf(m2) * FEDDAN_M2 * 100) / 100;

@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from "react";
 /** A zone's box on the master plan, in percent of the image, measured from its top-left corner. */
 export type ZoneBox = { x: number; y: number; w: number; h: number; label: string };
 
+/** A numbered pin at a zone's centre (the client's offer: the plan's legend). `active` is the unit's own. */
+export type ZonePin = { n: number; x: number; y: number; w: number; h: number; active?: boolean };
+
 /**
  * The master-plan image with one zone marked. The box is placed over the image itself (not a padded
  * frame), so the admin's percentages land where they were measured. Used by the Sales unit page and
@@ -19,12 +22,15 @@ export type ZoneBox = { x: number; y: number; w: number; h: number; label: strin
 export function MarkedPlan({
   image,
   zone,
+  pins,
   alt,
   className = "",
   loading,
 }: {
   image: string;
   zone: ZoneBox | null;
+  /** Numbered pins for every zone, drawn in the document's --o-* colours (the offer sets them). */
+  pins?: ZonePin[];
   alt: string;
   /** Extra classes for the frame, e.g. corners, or "[--plan-max-h:49cqw]" to change the height cap. */
   className?: string;
@@ -64,12 +70,38 @@ export function MarkedPlan({
       />
       {zone && (
         <span
-          className="absolute rounded-md border-[3px] border-brass-light bg-brass-light/25 shadow-[0_0_0_3px_rgb(255_255_255/0.7)]"
-          style={{ left: `${zone.x}%`, top: `${zone.y}%`, width: `${zone.w}%`, height: `${zone.h}%` }}
+          className="absolute rounded-md border-[3px] shadow-[0_0_0_3px_rgb(255_255_255/0.7)]"
+          style={{
+            left: `${zone.x}%`,
+            top: `${zone.y}%`,
+            width: `${zone.w}%`,
+            height: `${zone.h}%`,
+            borderColor: "var(--o-accent-deep, var(--color-brass-light))",
+            background: "color-mix(in srgb, var(--o-accent-deep, var(--color-brass-light)) 26%, transparent)",
+          }}
         >
           <span className="sr-only">{zone.label}</span>
         </span>
       )}
+      {pins?.map((p) => (
+        <span
+          key={p.n}
+          aria-hidden="true"
+          className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full font-semibold leading-none shadow-[0_0_0_2px_#fff]"
+          style={{
+            left: `${p.x + p.w / 2}%`,
+            top: `${p.y + p.h / 2}%`,
+            width: p.active ? "max(22px, 2.4cqw)" : "max(18px, 1.9cqw)",
+            height: p.active ? "max(22px, 2.4cqw)" : "max(18px, 1.9cqw)",
+            fontSize: "max(10px, 1cqw)",
+            background: p.active ? "var(--o-accent-deep)" : "var(--o-deep)",
+            color: p.active ? "var(--o-deep)" : "var(--o-on-deep)",
+            zIndex: p.active ? 2 : 1,
+          }}
+        >
+          {p.n}
+        </span>
+      ))}
     </div>
   );
 }

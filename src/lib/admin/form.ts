@@ -1,5 +1,6 @@
 // Reads and checks form fields for the admin server actions. Each reader records a
 // message (in Arabic) when the value is missing or invalid, then returns undefined/null.
+import { parseHex } from "@/lib/catalog/brand";
 
 /** `secret` is a value shown once with a copy button (a temporary password); it is never stored. */
 export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string>; secret?: string };
@@ -44,6 +45,15 @@ export class FormReader {
     const v = this.text(name, { ...opts, max: 2000 });
     if (v && !/^https?:\/\/\S+$/i.test(v) && !v.startsWith("/")) this.fail(name, "رابط غير صالح (يبدأ بـ https://)");
     return v;
+  }
+
+  /** A colour as "#rrggbb"; empty becomes null. */
+  color(name: string): string | null {
+    const v = this.text(name, { max: 20 });
+    if (!v) return null;
+    const hex = parseHex(v);
+    if (!hex) this.fail(name, "لون غير صالح (مثل #0B3A44)");
+    return hex;
   }
 
   slug(name: string, fallbackFrom: string | null): string {

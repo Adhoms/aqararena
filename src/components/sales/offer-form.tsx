@@ -174,7 +174,7 @@ function OfferFields({
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field name="language" id={`${ids}-language`} label="لغة العرض *" hint="اللغة اللي العميل هيقرا بيها العرض" hintId={`${ids}-lang`}>
-            <select id={`${ids}-language`} name="language" aria-describedby={`${ids}-lang`} defaultValue="ar" className={input}>
+            <select id={`${ids}-language`} name="language" aria-describedby={`${ids}-lang`} defaultValue="en" className={input}>
               <option value="ar">عربي</option>
               <option value="en">English</option>
             </select>

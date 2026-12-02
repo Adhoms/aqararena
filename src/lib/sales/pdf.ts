@@ -10,8 +10,8 @@ import { BLOB_HOST_SUFFIX } from "@/lib/admin/upload-config";
 
 export const pdfEnabled = () => process.env.OFFER_PDF === "on";
 
-/** An offer page (297 × 185.625 mm) in CSS pixels, so the screen layout matches the printed one. */
-const VIEWPORT = { width: 1123, height: 702 };
+/** An offer page (297 × 193.68 mm) in CSS pixels, so the screen layout matches the printed one. */
+const VIEWPORT = { width: 1123, height: 732 };
 /**
  * The whole request stays under this, well inside the routes' maxDuration of 60 s. It counts from the
  * call, so time spent waiting for the render before it is part of it.

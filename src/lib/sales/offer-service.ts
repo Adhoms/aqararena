@@ -25,6 +25,7 @@ import { unitLabel } from "./labels";
 import { closeRequestNotices, nameOf, notify, teamLeadIds } from "./notify";
 import { deleteOfferPdfs } from "./offer-blob";
 import { asSnapshot, SNAPSHOT_VERSION, type OfferSnapshot } from "./offer-snapshot";
+import { offerPhotos } from "./offer-photos";
 import { isOfferToken, newOfferToken } from "./offer-token";
 import {
   canCancelOffer,
@@ -137,7 +138,7 @@ async function unitBlock(tx: Tx, unit: { id: string; availability: string }, sal
  */
 async function activeSalesperson(tx: Tx, salesAccountId: string, developerId: string): Promise<OfferSnapshot["salesperson"] | null> {
   const rows = await tx.$queryRaw<OfferSnapshot["salesperson"][]>`
-    SELECT "nameAr", "nameEn", "phone", "whatsapp", "email" FROM "SalesAccount"
+    SELECT "nameAr", "nameEn", "phone", "whatsapp", "email", "role" FROM "SalesAccount"
     WHERE "id" = ${salesAccountId} AND "developerId" = ${developerId} AND "status" = 'ACTIVE'
     FOR SHARE`;
   // After the lock, as createHold does: turning Sales off for the company locks the accounts too.
@@ -154,7 +155,7 @@ const unitForOffer = {
   price: true,
   availability: true,
   typologyId: true,
-  zone: { select: { xPct: true, yPct: true, widthPct: true, heightPct: true, nameAr: true, nameEn: true } },
+  zone: { select: { id: true, xPct: true, yPct: true, widthPct: true, heightPct: true, nameAr: true, nameEn: true, descriptionAr: true, descriptionEn: true } },
   typology: {
     select: {
       projectId: true,
@@ -187,7 +188,8 @@ const unitForOffer = {
           currency: true,
           masterPlanUrl: true,
           area: { select: { nameAr: true, nameEn: true } },
-          developer: { select: { nameAr: true, nameEn: true, logoUrl: true, hotline: true, website: true, agentDiscountPct: true, leadDiscountPct: true } },
+          developer: { select: { nameAr: true, nameEn: true, logoUrl: true, hotline: true, website: true, brandColor: true, accentColor: true, agentDiscountPct: true, leadDiscountPct: true } },
+          zones: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { id: true, xPct: true, yPct: true, widthPct: true, heightPct: true, nameAr: true, nameEn: true } },
           media: { where: { kind: { in: ["IMAGE", "MASTER_PLAN", "FLOOR_PLAN_2D"] } }, orderBy: { sortOrder: "asc" }, select: { kind: true, group: true, url: true, typologyId: true } },
         },
       },
@@ -216,7 +218,15 @@ function buildSnapshot(unit: OfferUnit, plan: PlanRow, salesperson: OfferSnapsho
   const handover = monthsBetween(cairoDate(now), p.deliveryDate.toISOString().slice(0, 10));
   const listPrice = listPriceOf(unit);
   const price = payablePrice(listPrice, terms, input.discountPct);
-  const photo = p.media.find((m) => m.kind === "IMAGE" && m.group === "EXTERIOR") ?? p.media.find((m) => m.kind === "IMAGE");
+  const photos = offerPhotos(p.media);
+  const box = (z: { xPct: Prisma.Decimal; yPct: Prisma.Decimal; widthPct: Prisma.Decimal; heightPct: Prisma.Decimal; nameAr: string; nameEn: string }) => ({
+    x: Number(z.xPct),
+    y: Number(z.yPct),
+    w: Number(z.widthPct),
+    h: Number(z.heightPct),
+    nameAr: z.nameAr,
+    nameEn: z.nameEn,
+  });
   // The type's own plan as a picture; without one, a plan of the whole project (never another type's), which the sheet doesn't call this model's.
   const typePlan = t.media.map((m) => m.url).find(notPdf);
   const anyPlan = t.media.length ? undefined : plansOfUnit([], p.media.filter((m) => m.kind === "FLOOR_PLAN_2D")).plans.map((m) => m.url).find(notPdf);
@@ -225,7 +235,7 @@ function buildSnapshot(unit: OfferUnit, plan: PlanRow, salesperson: OfferSnapsho
     v: SNAPSHOT_VERSION,
     currency: p.currency,
     validityDays: input.validityDays,
-    developer: { nameAr: d.nameAr, nameEn: d.nameEn, logoUrl: d.logoUrl, hotline: d.hotline, website: d.website },
+    developer: { nameAr: d.nameAr, nameEn: d.nameEn, logoUrl: d.logoUrl, hotline: d.hotline, website: d.website, brandColor: d.brandColor, accentColor: d.accentColor },
     project: {
       id: p.id,
       slug: p.slug,
@@ -238,9 +248,11 @@ function buildSnapshot(unit: OfferUnit, plan: PlanRow, salesperson: OfferSnapsho
       deliveryDate: p.deliveryDate.toISOString().slice(0, 10),
       landFeddan: p.landAreaM2 === null ? null : Math.round((Number(p.landAreaM2) / FEDDAN_M2) * 10) / 10,
       unitsCount: p.unitsCount,
-      photo: photo?.url ?? null,
+      photo: photos.cover,
+      gallery: photos.gallery,
       masterPlan: p.masterPlanUrl ?? p.media.find((m) => m.kind === "MASTER_PLAN")?.url ?? null,
-      zone: z ? { x: Number(z.xPct), y: Number(z.yPct), w: Number(z.widthPct), h: Number(z.heightPct), nameAr: z.nameAr, nameEn: z.nameEn } : null,
+      zone: z ? { ...box(z), n: p.zones.findIndex((x) => x.id === z.id) + 1 || undefined, descriptionAr: z.descriptionAr, descriptionEn: z.descriptionEn } : null,
+      zones: p.zones.map((x, i) => ({ ...box(x), n: i + 1 })),
     },
     unit: {
       id: unit.id,

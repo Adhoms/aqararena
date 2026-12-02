@@ -10,11 +10,26 @@ export const SNAPSHOT_VERSION = 1;
 
 export type ZoneBoxSnapshot = { x: number; y: number; w: number; h: number; nameAr: string; nameEn: string };
 
+/** A zone of the master plan with its number in the plan's legend (1, 2, 3… in the developer's order). */
+export type ZoneSnapshot = ZoneBoxSnapshot & { n: number };
+
+// The fields marked "missing in offers from before" were added with the brochure layout: an offer issued
+// earlier keeps the sheets it had, and a sheet whose data is missing is left out.
+
 export type OfferSnapshot = {
   v: typeof SNAPSHOT_VERSION;
   currency: Currency;
   validityDays: number;
-  developer: { nameAr: string; nameEn: string; logoUrl: string | null; hotline: string | null; website: string | null };
+  developer: {
+    nameAr: string;
+    nameEn: string;
+    logoUrl: string | null;
+    hotline: string | null;
+    website: string | null;
+    /** "#rrggbb", or none: AqarArena's own. Missing in offers from before. */
+    brandColor?: string | null;
+    accentColor?: string | null;
+  };
   project: {
     id: string;
     slug: string;
@@ -29,8 +44,13 @@ export type OfferSnapshot = {
     landFeddan: number | null;
     unitsCount: number | null;
     photo: string | null;
+    /** Full-page photos after the cover (offer-photos.ts). Missing in offers from before. */
+    gallery?: string[];
     masterPlan: string | null;
-    zone: ZoneBoxSnapshot | null;
+    /** The unit's zone, with its number and description. `n` and the descriptions are missing in offers from before. */
+    zone: (ZoneBoxSnapshot & { n?: number; descriptionAr?: string | null; descriptionEn?: string | null }) | null;
+    /** Every zone of the master plan, for its legend. Missing in offers from before. */
+    zones?: ZoneSnapshot[];
   };
   unit: {
     id: string;
@@ -72,7 +92,15 @@ export type OfferSnapshot = {
   price: number;
   schedule: Schedule;
   client: { name: string; phone: string | null };
-  salesperson: { nameAr: string; nameEn: string | null; phone: string; whatsapp: string | null; email: string | null };
+  salesperson: {
+    nameAr: string;
+    nameEn: string | null;
+    phone: string;
+    whatsapp: string | null;
+    email: string | null;
+    /** Missing in offers from before. */
+    role?: "AGENT" | "LEAD";
+  };
 };
 
 /** A stored snapshot, or null when it isn't one this code can read. */

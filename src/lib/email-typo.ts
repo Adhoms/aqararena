@@ -1,3 +1,5 @@
+import { AR, type T } from "@/i18n/ui";
+
 // Addresses typed with a well-known mistake in the domain (gamil.com). They pass the usual check, and the
 // email goes nowhere or to a stranger, so the forms refuse them and say what was probably meant.
 
@@ -35,8 +37,8 @@ export function meantDomain(email: string): string | null {
 }
 
 /** What is wrong with a typed address, for the form (`pattern`: the form's own check). Null when it looks right. */
-export function emailProblem(email: string, pattern: RegExp): string | null {
-  if (!pattern.test(email)) return "بريد إلكتروني غير صالح";
+export function emailProblem(email: string, pattern: RegExp, t: T = AR): string | null {
+  if (!pattern.test(email)) return t("Invalid email address", "بريد إلكتروني غير صالح");
   const meant = meantDomain(email);
-  return meant ? `راجع الإيميل: قصدك ${meant}؟` : null;
+  return meant ? t(`Check the email: did you mean ${meant}?`, `راجع الإيميل: قصدك ${meant}؟`) : null;
 }

@@ -34,7 +34,7 @@ function figureWheres(developerId: string, since: Date, now: Date) {
 async function salespeople(developerId: string, days: number, now: Date): Promise<TeamRow[]> {
   const where = figureWheres(developerId, sinceDays(now, days), now);
   const [members, offers, holds, sales, live] = await Promise.all([
-    db.salesAccount.findMany({ where: { developerId }, select: { id: true, nameAr: true, role: true, status: true } }),
+    db.salesAccount.findMany({ where: { developerId }, select: { id: true, nameAr: true, nameEn: true, role: true, status: true } }),
     db.salesOffer.groupBy({ by: ["salesAccountId"], where: where.offers, _count: { _all: true } }),
     db.unitHold.groupBy({ by: ["salesAccountId"], where: where.holds, _count: { _all: true } }),
     db.unitHold.groupBy({ by: ["salesAccountId"], where: where.sales, _count: { _all: true } }),
@@ -54,7 +54,7 @@ export async function teamActivity(lead: ScopeActor, now = new Date()): Promise<
 /** How many live holds and recent sales the portal lists. */
 export const ACTIVITY_LIST_LIMIT = 30;
 
-const unitSelect = { select: { building: true, unitNumber: true, typology: { select: { project: { select: { id: true, nameAr: true } } } } } } as const;
+const unitSelect = { select: { building: true, unitNumber: true, typology: { select: { project: { select: { id: true, nameAr: true, nameEn: true } } } } } } as const;
 
 /**
  * A company's sales activity for its portal account (`developerId` is the signed-in account's own): totals
@@ -77,7 +77,7 @@ export async function companyActivity(developerId: string, days: ActivityDays, n
   const unitIds = [...new Set(Object.values(counts).flatMap((m) => [...m.keys()]))];
   // A unit that moved to another company since isn't this company's to name.
   const units = unitIds.length
-    ? await db.unit.findMany({ where: { id: { in: unitIds }, typology: { project: { developerId } } }, select: { id: true, typology: { select: { project: { select: { id: true, nameAr: true } } } } } })
+    ? await db.unit.findMany({ where: { id: { in: unitIds }, typology: { project: { developerId } } }, select: { id: true, typology: { select: { project: { select: { id: true, nameAr: true, nameEn: true } } } } } })
     : [];
   const projectOf = new Map(units.map((u) => [u.id, u.typology.project.id]));
   const soldGroups = sold.map((r) => ({ ...saleGroup(r), salesAccountId: r.salesAccountId, unitId: r.unitId }));
@@ -91,13 +91,13 @@ export async function companyActivity(developerId: string, days: ActivityDays, n
       where: where.live,
       orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
       take: ACTIVITY_LIST_LIMIT,
-      select: { id: true, expiresAt: true, salesAccount: { select: { nameAr: true } }, unit: unitSelect },
+      select: { id: true, expiresAt: true, salesAccount: { select: { nameAr: true, nameEn: true } }, unit: unitSelect },
     }),
     db.unitHold.findMany({
       where: { ...where.sales, unit: { typology: { project: { developerId } } } },
       orderBy: [{ convertedAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
       take: ACTIVITY_LIST_LIMIT,
-      select: { id: true, convertedAt: true, updatedAt: true, salesAccount: { select: { nameAr: true } }, unit: unitSelect },
+      select: { id: true, convertedAt: true, updatedAt: true, salesAccount: { select: { nameAr: true, nameEn: true } }, unit: unitSelect },
     }),
   ]);
   return {

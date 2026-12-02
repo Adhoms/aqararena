@@ -1,8 +1,9 @@
+import { AR, type T } from "@/i18n/ui";
 import "server-only";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { FEDDAN_M2 } from "@/lib/admin/readers";
-import { formatDateTimeAr } from "@/lib/format";
+import { formatDateTimeUi } from "@/lib/format";
 import { stepsOf } from "@/lib/catalog/plan-steps";
 import {
   buildSchedule,
@@ -20,7 +21,7 @@ import { lockClient } from "./client-lock";
 import { phoneTakenMessage, pickClient } from "./client-service";
 import { DELETED_CLIENT_NAME, type ClientChoice } from "./clients";
 import { isBusy, isClientPhoneClash, isDeadlock, pgCode } from "./hold-errors";
-import { BUSY, limitLockWait, lockUnit, releaseExpired, salesHoldWhere, salesIsOn, TX_OPTIONS } from "./hold-service";
+import { busy, limitLockWait, lockUnit, releaseExpired, salesHoldWhere, salesIsOn, TX_OPTIONS } from "./hold-service";
 import { unitLabel } from "./labels";
 import { closeRequestNotices, nameOf, notify, teamLeadIds } from "./notify";
 import { deleteOfferPdfs } from "./offer-blob";
@@ -58,11 +59,11 @@ export type OfferResult = { ok: false; message: string } | { ok: true; id: strin
 export type ActionResult = { ok: boolean; message: string };
 type Options = { client?: Client; now?: Date };
 
-const GONE: ActionResult = { ok: false, message: "العرض ده مش موجود" };
-const PRICE_MOVED = "السعر أو خطة السداد اتغيّروا من ساعة ما العرض اتعمل. ارفضه والسيلز يعمل عرض جديد";
-const PLAN_GONE = "خطة السداد دي مش سارية دلوقتي، اختار خطة تانية";
+const gone = (t: T): ActionResult => ({ ok: false, message: t("This offer doesn't exist", "العرض ده مش موجود") });
+const movedMessage = (t: T) => t("The price or payment plan changed since the offer was made. Reject it and the salesperson makes a new offer", "السعر أو خطة السداد اتغيّروا من ساعة ما العرض اتعمل. ارفضه والسيلز يعمل عرض جديد");
+const planGone = (t: T) => t("This payment plan isn't valid right now, choose another plan", "خطة السداد دي مش سارية دلوقتي، اختار خطة تانية");
 /** Another team lead approved or rejected it a moment earlier. */
-const DECIDED: ActionResult = { ok: false, message: "العرض ده اتوافق عليه أو اترفض بالفعل" };
+const decided = (t: T): ActionResult => ({ ok: false, message: t("This offer was already approved or rejected", "العرض ده اتوافق عليه أو اترفض بالفعل") });
 const dec = (v: Prisma.Decimal | null) => (v === null ? null : Number(v));
 const notPdf = (url: string) => !/\.pdf(\?|$)/i.test(url);
 /** Today on Cairo's calendar, as the UTC midnight a `@db.Date` column compares with (as in inventory.ts). */
@@ -122,13 +123,13 @@ function priceMoved(unit: UnitNowRow, snap: OfferSnapshot, prints: Prints) {
 }
 
 /** Why an offer can't be made (or approved) on this unit for `salesAccountId` now, or null. */
-async function unitBlock(tx: Tx, unit: { id: string; availability: string }, salesAccountId: string, developerId: string, now: Date): Promise<string | null> {
-  if (unit.availability !== "AVAILABLE") return "الوحدة دي مش متاحة دلوقتي";
+async function unitBlock(tx: Tx, unit: { id: string; availability: string }, salesAccountId: string, developerId: string, now: Date, t: T): Promise<string | null> {
+  if (unit.availability !== "AVAILABLE") return t("This unit isn't available right now", "الوحدة دي مش متاحة دلوقتي");
   const hold = await tx.unitHold.findFirst({
     where: { unitId: unit.id, ...salesHoldWhere(developerId, now) },
-    select: { salesAccountId: true, expiresAt: true, salesAccount: { select: { nameAr: true } } },
+    select: { salesAccountId: true, expiresAt: true, salesAccount: { select: { nameAr: true, nameEn: true } } },
   });
-  if (hold && hold.salesAccountId !== salesAccountId) return `الوحدة محجوزة مؤقتًا لـ ${hold.salesAccount.nameAr} لحد ${formatDateTimeAr(hold.expiresAt)}، فمينفعش يتعمل عليها عرض`;
+  if (hold && hold.salesAccountId !== salesAccountId) return t(`The unit is temporarily held for ${hold.salesAccount.nameEn?.trim() || hold.salesAccount.nameAr} until ${formatDateTimeUi(hold.expiresAt, "en")}, so an offer can't be made on it`, `الوحدة محجوزة مؤقتًا لـ ${hold.salesAccount.nameAr} لحد ${formatDateTimeUi(hold.expiresAt, "ar")}، فمينفعش يتعمل عليها عرض`);
   return null;
 }
 
@@ -327,10 +328,11 @@ const isMissingReference = (e: unknown) => (e instanceof Prisma.PrismaClientKnow
 
 /** Makes an offer: issued at once within the salesperson's discount limit, otherwise waiting for a team lead. */
 export async function createOffer(me: OfferActor, input: OfferInput, { client = db, now = new Date() }: Options = {}): Promise<OfferResult> {
+  const t = me.t ?? AR;
   if (!Number.isInteger(input.validityDays) || input.validityDays < OFFER_VALIDITY_MIN || input.validityDays > OFFER_VALIDITY_MAX) {
-    return { ok: false, message: `الصلاحية من ${OFFER_VALIDITY_MIN} لـ ${OFFER_VALIDITY_MAX} يوم` };
+    return { ok: false, message: t(`Validity must be from ${OFFER_VALIDITY_MIN} to ${OFFER_VALIDITY_MAX} days`, `الصلاحية من ${OFFER_VALIDITY_MIN} لـ ${OFFER_VALIDITY_MAX} يوم`) };
   }
-  if (!Number.isFinite(input.discountPct)) return { ok: false, message: "الخصم مش رقم" };
+  if (!Number.isFinite(input.discountPct)) return { ok: false, message: t("The discount isn't a number", "الخصم مش رقم") };
   // The discount as stored (two decimals), so the status, the snapshot and the row all agree.
   input = { ...input, discountPct: Math.round(input.discountPct * 100) / 100 };
   try {
@@ -338,18 +340,18 @@ export async function createOffer(me: OfferActor, input: OfferInput, { client = 
       await limitLockWait(tx);
       // The unit first, then the account, then the plan: the unit and account in the order createHold
       // takes them, so the two never deadlock. Each lock is scoped, so another company's ids lock nothing.
-      const notOurs: OfferResult = { ok: false, message: "الوحدة دي مش موجودة في مشروعات شركتك" };
+      const notOurs: OfferResult = { ok: false, message: t("This unit isn't in your company's projects", "الوحدة دي مش موجودة في مشروعات شركتك") };
       if (!(await lockSalesUnit(tx, input.unitId, me.developerId))) return notOurs;
       const unit = await tx.unit.findFirst({ where: { id: input.unitId, ...salesUnitWhere(me.developerId) }, select: unitForOffer });
       if (!unit) return notOurs;
       const salesperson = await activeSalesperson(tx, me.id, me.developerId);
-      if (!salesperson) return { ok: false, message: "حسابك اتوقف. كلّم الشركة" };
-      if (!(await lockPlan(tx, input.planId, unit.typology.projectId))) return { ok: false, message: PLAN_GONE };
+      if (!salesperson) return { ok: false, message: t("Your account is suspended. Talk to the company", "حسابك اتوقف. كلّم الشركة") };
+      if (!(await lockPlan(tx, input.planId, unit.typology.projectId))) return { ok: false, message: planGone(t) };
       await releaseExpired(tx, { unitId: unit.id }, now);
-      const blocked = await unitBlock(tx, unit, me.id, me.developerId, now);
+      const blocked = await unitBlock(tx, unit, me.id, me.developerId, now, t);
       if (blocked) return { ok: false, message: blocked };
       const plan = await tx.paymentPlan.findFirst({ where: { id: input.planId, ...unitPlansWhere(unit, now) }, include: { steps: true } });
-      if (!plan) return { ok: false, message: PLAN_GONE };
+      if (!plan) return { ok: false, message: planGone(t) };
       const decision = discountDecision(me.role, input.discountPct, limitsOf(unit.typology.project.developer));
       if (!decision.ok) return decision;
       // The client last, after the unit, account and plan locks (client-service.ts pickClient).
@@ -402,13 +404,13 @@ export async function createOffer(me: OfferActor, input: OfferInput, { client = 
       return { ok: true, id: offer.id, status: decision.status };
     }, TX_OPTIONS);
   } catch (e) {
-    if (isBusy(e)) return { ok: false, message: BUSY.message };
+    if (isBusy(e)) return { ok: false, message: busy(t).message };
     // The same phone was saved for a client a moment ago (the partial unique index): say whose.
     if (isClientPhoneClash(e)) {
       const key = "new" in input.client ? input.client.new.phoneKey : null;
-      return { ok: false, message: (await phoneTakenMessage(me, key)) ?? "الرقم ده لسه اتسجّل لعميل، جرّب تاني" };
+      return { ok: false, message: (await phoneTakenMessage(me, key)) ?? t("This number was just registered to a client, try again", "الرقم ده لسه اتسجّل لعميل، جرّب تاني") };
     }
-    if (isMissingReference(e)) return { ok: false, message: PLAN_GONE };
+    if (isMissingReference(e)) return { ok: false, message: planGone(t) };
     throw e;
   }
 }
@@ -420,6 +422,7 @@ export async function createOffer(me: OfferActor, input: OfferInput, { client = 
  * count from today), and its validity starts now.
  */
 export async function approveOffer(lead: OfferActor, offerId: string, { client = db, now = new Date() }: Options = {}): Promise<ActionResult> {
+  const t = lead.t ?? AR;
   try {
     return await client.$transaction(async (tx): Promise<ActionResult> => {
       await limitLockWait(tx);
@@ -427,31 +430,31 @@ export async function approveOffer(lead: OfferActor, offerId: string, { client =
         where: { id: offerId, ...salesOfferWhere(lead.developerId) },
         select: { id: true, status: true, salesAccountId: true, developerId: true, unitId: true, paymentPlanId: true, discountPct: true, clientId: true, clientName: true, clientPhone: true, snapshot: true },
       });
-      if (!offer) return GONE;
-      if (!canDecideOffer(lead, offer)) return { ok: false, message: "العرض ده مش مستني موافقة" };
+      if (!offer) return gone(t);
+      if (!canDecideOffer(lead, offer)) return { ok: false, message: t("This offer isn't waiting for approval", "العرض ده مش مستني موافقة") };
       const snap = asSnapshot(offer.snapshot);
-      if (!offer.unitId || !snap) return { ok: false, message: "الوحدة اتمسحت، ارفض العرض" };
-      const out: ActionResult = { ok: false, message: "الوحدة مبقتش في المخزون، ارفض العرض" };
+      if (!offer.unitId || !snap) return { ok: false, message: t("The unit was deleted, reject the offer", "الوحدة اتمسحت، ارفض العرض") };
+      const out: ActionResult = { ok: false, message: t("The unit is no longer in the inventory, reject the offer", "الوحدة مبقتش في المخزون، ارفض العرض") };
       if (!(await lockSalesUnit(tx, offer.unitId, lead.developerId))) return out;
       const unit = await tx.unit.findFirst({ where: { id: offer.unitId, ...salesUnitWhere(lead.developerId) }, select: unitForOffer });
       if (!unit) return out;
       const salesperson = await activeSalesperson(tx, offer.salesAccountId, lead.developerId);
-      if (!salesperson) return { ok: false, message: "حساب السيلز صاحب العرض اتوقف، ارفض العرض" };
+      if (!salesperson) return { ok: false, message: t("The offer's salesperson account is suspended, reject the offer", "حساب السيلز صاحب العرض اتوقف، ارفض العرض") };
       await releaseExpired(tx, { unitId: unit.id }, now);
-      const blocked = await unitBlock(tx, unit, offer.salesAccountId, lead.developerId, now);
+      const blocked = await unitBlock(tx, unit, offer.salesAccountId, lead.developerId, now, t);
       if (blocked) return { ok: false, message: blocked };
       // The plan as it was offered: the same row if it is still offered unchanged, else (a portal
       // approval re-creates plans) a current plan with the same terms and steps.
       const plans = await tx.paymentPlan.findMany({ where: unitPlansWhere(unit, now), orderBy: { createdAt: "asc" }, include: { steps: true } });
       const same = plans.filter((p) => fingerprintOf(p) === snap.plan.fingerprint);
       const chosen = same.find((p) => p.id === offer.paymentPlanId) ?? same[0];
-      if (!chosen || listPriceOf(unit) !== snap.listPrice || unit.typology.project.currency !== snap.currency) return { ok: false, message: PRICE_MOVED };
-      if (!(await lockPlan(tx, chosen.id, unit.typology.projectId))) return { ok: false, message: PLAN_GONE };
+      if (!chosen || listPriceOf(unit) !== snap.listPrice || unit.typology.project.currency !== snap.currency) return { ok: false, message: movedMessage(t) };
+      if (!(await lockPlan(tx, chosen.id, unit.typology.projectId))) return { ok: false, message: planGone(t) };
       // Read again under the lock: an edit that finished between the read above and the lock shows now.
       const plan = await tx.paymentPlan.findFirst({ where: { id: chosen.id, ...unitPlansWhere(unit, now) }, include: { steps: true } });
-      if (!plan || fingerprintOf(plan) !== snap.plan.fingerprint) return { ok: false, message: PRICE_MOVED };
+      if (!plan || fingerprintOf(plan) !== snap.plan.fingerprint) return { ok: false, message: movedMessage(t) };
       const discountPct = Number(offer.discountPct);
-      if (!discountDecision("LEAD", discountPct, limitsOf(unit.typology.project.developer)).ok) return { ok: false, message: "الخصم ده أكبر من حدّك دلوقتي" };
+      if (!discountDecision("LEAD", discountPct, limitsOf(unit.typology.project.developer)).ok) return { ok: false, message: t("This discount is above your limit now", "الخصم ده أكبر من حدّك دلوقتي") };
       const input: SnapshotInput = { clientName: offer.clientName, clientPhone: offer.clientPhone, validityDays: snap.validityDays, discountPct };
       const { count } = await tx.salesOffer.updateMany({
         where: { id: offer.id, status: "PENDING_APPROVAL" },
@@ -475,11 +478,11 @@ export async function approveOffer(lead: OfferActor, offerId: string, { client =
           await notify(tx, [{ to: offer.salesAccountId, refId: offer.id, event: { kind: "OFFER_APPROVED", unit: snap.unit.label, project: snap.project.nameAr, by: await nameOf(tx, lead.id) } }]);
         }
       }
-      return count ? { ok: true, message: "اتوافق ✓ والعرض بقى ساري" } : DECIDED;
+      return count ? { ok: true, message: t("Approved ✓ and the offer is now valid", "اتوافق ✓ والعرض بقى ساري") } : decided(t);
     }, TX_OPTIONS);
   } catch (e) {
-    if (isBusy(e)) return BUSY;
-    if (isMissingReference(e)) return { ok: false, message: PLAN_GONE };
+    if (isBusy(e)) return busy(t);
+    if (isMissingReference(e)) return { ok: false, message: planGone(t) };
     throw e;
   }
 }
@@ -520,12 +523,13 @@ export async function cancelOfferTx(tx: Tx, actor: OfferActor, offer: CancelFact
 
 /** Cancels an offer (its salesperson or a team lead), or rejects one waiting for approval (a team lead). */
 export async function cancelOffer(actor: OfferActor, offerId: string, now = new Date()): Promise<ActionResult> {
+  const t = actor.t ?? AR;
   const offer = await db.salesOffer.findFirst({
     where: { id: offerId, ...salesOfferWhere(actor.developerId) },
     select: { id: true, salesAccountId: true, developerId: true, status: true, clientId: true, snapshot: true },
   });
-  if (!offer || !canSeeOffer(actor, offer)) return GONE;
-  if (!canCancelOffer(actor, offer)) return { ok: false, message: "العرض ده متلغي بالفعل" };
+  if (!offer || !canSeeOffer(actor, offer)) return gone(t);
+  if (!canCancelOffer(actor, offer)) return { ok: false, message: t("This offer is already cancelled", "العرض ده متلغي بالفعل") };
   const pending = offer.status === "PENDING_APPROVAL";
   let result: { count: number; oldPdf: string | null };
   try {
@@ -534,12 +538,12 @@ export async function cancelOffer(actor: OfferActor, offerId: string, now = new 
       return cancelOfferTx(tx, actor, offer, now);
     }, TX_OPTIONS);
   } catch (e) {
-    if (isBusy(e)) return { ok: false, message: BUSY.message };
+    if (isBusy(e)) return { ok: false, message: busy(t).message };
     throw e;
   }
-  if (!result.count) return pending ? DECIDED : { ok: false, message: "العرض ده متلغي بالفعل" };
+  if (!result.count) return pending ? decided(t) : { ok: false, message: t("This offer is already cancelled", "العرض ده متلغي بالفعل") };
   await deleteOfferPdfs([result.oldPdf]);
-  return { ok: true, message: pending && offer.salesAccountId !== actor.id ? "اترفض ✓" : "اتلغى ✓" };
+  return { ok: true, message: pending && offer.salesAccountId !== actor.id ? t("Rejected ✓", "اترفض ✓") : t("Cancelled ✓", "اتلغى ✓") };
 }
 
 export const SHARE_CHANNELS = ["WHATSAPP", "TELEGRAM", "EMAIL", "DEVICE"] as const;
@@ -611,7 +615,7 @@ const listSelect = {
   discountPct: true,
   sentVia: true,
   snapshot: true,
-  salesAccount: { select: { nameAr: true } },
+  salesAccount: { select: { nameAr: true, nameEn: true } },
 } satisfies Prisma.SalesOfferSelect;
 type ListRow = Prisma.SalesOfferGetPayload<{ select: typeof listSelect }>;
 /** An offer in a Sales list. `token` is null unless it went out: an offer waiting for approval, or rejected, has no link to hand out. */
@@ -702,7 +706,7 @@ export async function offerCounts(me: OfferActor, now = new Date()) {
 export async function loadOffer(me: OfferActor, offerId: string, now = new Date()) {
   const row = await db.salesOffer.findFirst({
     where: { id: offerId, ...salesOfferWhere(me.developerId) },
-    select: { ...listSelect, clientPhone: true, clientEmail: true, language: true, currency: true, pdfUrl: true, approvedAt: true, approvedBy: { select: { nameAr: true } }, cancelledAt: true, cancelledBy: { select: { nameAr: true } }, client: { select: { id: true, name: true, ownerId: true, developerId: true } } },
+    select: { ...listSelect, clientPhone: true, clientEmail: true, language: true, currency: true, pdfUrl: true, approvedAt: true, approvedBy: { select: { nameAr: true, nameEn: true } }, cancelledAt: true, cancelledBy: { select: { nameAr: true, nameEn: true } }, client: { select: { id: true, name: true, ownerId: true, developerId: true } } },
   });
   if (!row || !canSeeOffer(me, row)) return null;
   const [withState] = await withStates(me.developerId, [row], now);

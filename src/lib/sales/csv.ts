@@ -1,7 +1,8 @@
 import { cairoDate } from "@/lib/catalog/schedule";
-import { formatCountAr } from "@/lib/format";
+import { formatCountUi } from "@/lib/format";
 import { toCairoLocal } from "./cairo-time";
-import { STAGE_LABELS, phoneKey, type ClientStageValue } from "./clients";
+import { AR, type T } from "@/i18n/ui";
+import { phoneKey, stageLabel, type ClientStageValue } from "./clients";
 import { normalizePhone } from "./fields";
 
 // A team lead's export of the team's clients (spec section 9; phase-4 decision 8), as pure functions.
@@ -63,23 +64,23 @@ export type ClientExportRow = {
   owner: { nameAr: string };
 };
 
-export const CLIENT_CSV_HEADER = ["الاسم", "السيلز", "المرحلة", "الموبايل", "الإيميل", "المتابعة الجاية", "اتضاف"];
+export const clientCsvHeader = (t: T = AR) => [t("Name", "الاسم"), t("Salesperson", "السيلز"), t("Stage", "المرحلة"), t("Mobile", "الموبايل"), t("Email", "الإيميل"), t("Next follow-up", "المتابعة الجاية"), t("Added", "اتضاف")];
 
 /** The last row of a file cut at `n` clients. */
-export const cutRow = (n: number) => `الملف مش كامل: فيه أول ${formatCountAr(n)} عميل بس، وباقي عملاء الفريق مش فيه`;
+export const cutRow = (n: number, t: T = AR) => t(`The file is incomplete: it has only the first ${formatCountUi(n, "en")} clients, and the rest of the team's clients aren't in it`, `الملف مش كامل: فيه أول ${formatCountUi(n, "ar")} عميل بس، وباقي عملاء الفريق مش فيه`);
 
 /** The team's clients, one row each; times and dates on Cairo's clock. `truncated`: more clients than the file holds, said in a last row. */
-export function clientsCsv(rows: ClientExportRow[], truncated = false): string {
-  return toCsv(CLIENT_CSV_HEADER, [
+export function clientsCsv(rows: ClientExportRow[], truncated = false, t: T = AR): string {
+  return toCsv(clientCsvHeader(t), [
     ...rows.map((c) => [
       c.name,
       c.owner.nameAr,
-      STAGE_LABELS[c.stage],
+      stageLabel(c.stage, t),
       sheetPhone(c.phone),
       c.email,
       c.nextFollowUpAt ? toCairoLocal(c.nextFollowUpAt).replace("T", " ") : "",
       cairoDate(c.createdAt),
     ]),
-    ...(truncated ? [[cutRow(rows.length)]] : []),
+    ...(truncated ? [[cutRow(rows.length, t)]] : []),
   ]);
 }

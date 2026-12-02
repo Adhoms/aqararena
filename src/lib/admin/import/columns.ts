@@ -1,3 +1,4 @@
+/* i18n-skip-file: the Excel template keeps its Arabic headers, notes and lists */
 import ar from "@/app/[lang]/dictionaries/ar.json";
 import {
   AMENITIES,

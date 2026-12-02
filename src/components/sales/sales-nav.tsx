@@ -2,32 +2,33 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FOLLOW_UPS_NOUN, NOTICES_NOUN, countAr, formatCountAr, type CountNoun } from "@/lib/format";
+import { FOLLOW_UPS_NOUN, NOTICES_NOUN, countUi, formatCountUi, type CountNoun } from "@/lib/format";
+import { useT } from "@/i18n/client";
 
 /** What a link's badge counts: the number is the menu's (`counts`), the words are read to screen readers. */
 type Badge = { key: "due" | "notices"; noun: CountNoun; after: string };
 type NavLink = { href: string; label: string; leadLabel?: string; also?: string; leadsOnly?: boolean; badge?: Badge };
 
-const LINKS: NavLink[] = [
-  // A unit page belongs to the inventory.
-  { href: "/sales", label: "المخزون", also: "/sales/units/" },
-  // A client's file belongs to the clients list; its badge counts today's follow-ups.
-  { href: "/sales/clients", label: "عملائي", leadLabel: "العملاء", also: "/sales/clients/", badge: { key: "due", noun: FOLLOW_UPS_NOUN, after: "النهارده" } },
-  { href: "/sales/holds", label: "حجوزاتي" },
-  // An offer's page belongs to «عروضي».
-  { href: "/sales/offers", label: "عروضي", also: "/sales/offers/" },
-  // A comparison's page belongs to the compare page.
-  { href: "/sales/compare", label: "المقارنة", also: "/sales/comparisons/" },
-  { href: "/sales/team", label: "الفريق", leadsOnly: true },
-  { href: "/sales/notices", label: "التنبيهات", badge: { key: "notices", noun: NOTICES_NOUN, after: "عندك" } },
-  { href: "/sales/me", label: "ملفي" },
-];
-
 /** The sales menu links; marks the page the salesperson is on, and counts today's follow-ups and the notices (null: not counted, no badge). */
 export function SalesNav({ role, counts }: { role: "AGENT" | "LEAD"; counts: Record<Badge["key"], number | null> }) {
+  const t = useT();
   const pathname = usePathname();
+  const LINKS: NavLink[] = [
+    // A unit page belongs to the inventory.
+    { href: "/sales", label: t("Inventory", "المخزون"), also: "/sales/units/" },
+    // A client's file belongs to the clients list; its badge counts today's follow-ups.
+    { href: "/sales/clients", label: t("My clients", "عملائي"), leadLabel: t("Clients", "العملاء"), also: "/sales/clients/", badge: { key: "due", noun: FOLLOW_UPS_NOUN, after: t("today", "النهارده") } },
+    { href: "/sales/holds", label: t("My holds", "حجوزاتي") },
+    // An offer's page belongs to "My offers".
+    { href: "/sales/offers", label: t("My offers", "عروضي"), also: "/sales/offers/" },
+    // A comparison's page belongs to the compare page.
+    { href: "/sales/compare", label: t("Compare", "المقارنة"), also: "/sales/comparisons/" },
+    { href: "/sales/team", label: t("Team", "الفريق"), leadsOnly: true },
+    { href: "/sales/notices", label: t("Notices", "التنبيهات"), badge: { key: "notices", noun: NOTICES_NOUN, after: t("for you", "عندك") } },
+    { href: "/sales/me", label: t("My profile", "ملفي") },
+  ];
   return LINKS.filter((link) => !link.leadsOnly || role === "LEAD").map((link) => {
-    // The page itself is "page"; a page inside the section (a unit under «المخزون») is "location".
+    // The page itself is "page"; a page inside the section (a unit under "Inventory") is "location".
     const current = pathname === link.href ? "page" : link.also !== undefined && pathname.startsWith(link.also) ? "location" : undefined;
     const count = link.badge ? counts[link.badge.key] : null;
     return (
@@ -43,9 +44,9 @@ export function SalesNav({ role, counts }: { role: "AGENT" | "LEAD"; counts: Rec
         {role === "LEAD" && link.leadLabel ? link.leadLabel : link.label}
         {link.badge && count !== null && count > 0 && (
           <span className="ms-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-brass px-1.5 text-[11px] leading-5 font-semibold text-white tabular-nums dark:text-deep">
-            <span aria-hidden="true">{formatCountAr(count)}</span>
+            <span aria-hidden="true">{formatCountUi(count, t.locale)}</span>
             <span className="sr-only">
-              ، {countAr(count, link.badge.noun)} {link.badge.after}
+              {t(",", "،")} {countUi(count, link.badge.noun, t.locale)} {link.badge.after}
             </span>
           </span>
         )}

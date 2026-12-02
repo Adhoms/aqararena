@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { AuthPage } from "@/components/auth-page";
 import { CompareTray } from "@/components/sales/compare-tray";
 import { SalesNav } from "@/components/sales/sales-nav";
+import { UiSwitches } from "@/components/ui-switches";
+import { getT } from "@/i18n/server";
+import { nameIn } from "@/i18n/ui";
 import { dueFollowUpCount } from "@/lib/sales/client-service";
-import { ROLE_LABELS } from "@/lib/sales/fields";
+import { roleLabel } from "@/lib/sales/fields";
 import { noticeCount } from "@/lib/sales/notice-service";
 import type { SalesUser } from "@/lib/sales/session";
 
@@ -16,6 +20,7 @@ const brand = (
 
 /** Header and frame for every signed-in /sales page. Reads today's follow-ups and the notices for the menu's badges. `comparing`: the units the page itself compares. */
 export async function SalesShell({ me, title, children, actions, comparing }: { me: SalesUser; title: ReactNode; children: ReactNode; actions?: ReactNode; comparing?: string[] }) {
+  const t = await getT();
   const actor = { id: me.id, role: me.role, developerId: me.developer.id };
   const [due, notices] = await Promise.all([dueFollowUpCount(actor), noticeCount(actor)]);
   return (
@@ -25,17 +30,18 @@ export async function SalesShell({ me, title, children, actions, comparing }: { 
           <Link href="/sales" className="inline-flex min-h-11 items-center no-underline sm:min-h-0">
             {brand}
           </Link>
-          <span className="admin-badge">{me.developer.nameAr}</span>
-          <nav aria-label="قائمة المبيعات" className="flex flex-wrap gap-1 text-sm">
+          <span className="admin-badge">{nameIn(t, me.developer.nameAr, me.developer.nameEn)}</span>
+          <nav aria-label={t("Sales menu", "قائمة المبيعات")} className="flex flex-wrap gap-1 text-sm">
             <SalesNav role={me.role} counts={{ due, notices }} />
           </nav>
-          <div className="ms-auto flex items-center gap-3 text-sm">
+          <div className="ms-auto flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
             <span className="text-muted">
-              {me.nameAr} · {ROLE_LABELS[me.role]}
+              {nameIn(t, me.nameAr, me.nameEn)} · {roleLabel(me.role, t)}
             </span>
+            <UiSwitches />
             <form action="/sales/logout" method="post">
-              <button type="submit" className="admin-btn-ghost min-h-11 sm:min-h-0">
-                خروج
+              <button type="submit" className="admin-btn-ghost min-h-11">
+                {t("Sign out", "خروج")}
               </button>
             </form>
           </div>
@@ -56,8 +62,8 @@ export async function SalesShell({ me, title, children, actions, comparing }: { 
 /** The centred card used by the sign-in and password pages. */
 export function SalesCard({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <div className="admin-panel flex w-full max-w-sm flex-col gap-5">
+    <AuthPage>
+      <div className="admin-panel flex w-full flex-col gap-5">
         <div className="flex flex-col gap-2">
           <span className="self-start">{brand}</span>
           <h1 className="font-display text-2xl font-light">{title}</h1>
@@ -65,6 +71,6 @@ export function SalesCard({ title, subtitle, children }: { title: string; subtit
         </div>
         {children}
       </div>
-    </main>
+    </AuthPage>
   );
 }

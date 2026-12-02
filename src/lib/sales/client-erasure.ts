@@ -1,7 +1,8 @@
+import { AR, type T } from "@/i18n/ui";
 import "server-only";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { CLIENT_BUSY, CLIENT_GONE, lockClient } from "./client-lock";
+import { clientBusy, clientGone, lockClient } from "./client-lock";
 import { DELETED_CLIENT_NAME, canDeleteClient, emailKey, sameClientContact, type ClientActor, type KnownContacts } from "./clients";
 import { isBusy, isDeadlock } from "./hold-errors";
 import { limitLockWait, TX_OPTIONS } from "./hold-service";
@@ -18,10 +19,13 @@ import { salesClientWhere, salesOfferWhere, teamAccountWhere, teamClientWhere, t
 // from before clients existed without the client's phone or email, or with somebody else's phone.
 
 type Result = { ok: boolean; message: string };
-const GONE: Result = { ok: false, message: CLIENT_GONE };
-const BUSY: Result = { ok: false, message: CLIENT_BUSY };
-export const ERASED_MESSAGE =
-  "العميل اتمسح ✓ واسمه ورقمه وإيميله اتشالوا من العروض والحجوزات المربوطة بملفه، والعروض القديمة برقمه، أو بإيميله لو مش عليها رقم مختلف. اللي مش بيتمسح: اسم مكتوب كملاحظة على حجز مش مربوط بملفه، وعرض قديم من غير رقمه أو إيميله، أو عليه رقم حد تاني.";
+const gone = (t: T): Result => ({ ok: false, message: clientGone(t) });
+const busy = (t: T): Result => ({ ok: false, message: clientBusy(t) });
+export const erasedMessage = (t: T = AR) =>
+  t(
+    "Client deleted ✓ Their name, number and email were removed from the offers and holds linked to their file, and from older offers with their number, or their email where it has no different number. What isn't deleted: a name written as a note on a hold that isn't linked to their file, and an old offer without their number or email, or with someone else's number.",
+    "العميل اتمسح ✓ واسمه ورقمه وإيميله اتشالوا من العروض والحجوزات المربوطة بملفه، والعروض القديمة برقمه، أو بإيميله لو مش عليها رقم مختلف. اللي مش بيتمسح: اسم مكتوب كملاحظة على حجز مش مربوط بملفه، وعرض قديم من غير رقمه أو إيميله، أو عليه رقم حد تاني.",
+  );
 
 const offerSelect = { id: true, salesAccountId: true, developerId: true, status: true, clientId: true, clientPhone: true, clientEmail: true, snapshot: true } satisfies Prisma.SalesOfferSelect;
 /** A client with several hundred offers takes a few statements for each. */
@@ -90,7 +94,7 @@ async function erase(tx: Prisma.TransactionClient, lead: ClientActor, id: string
  * moment) is retried once.
  */
 export async function deleteClient(lead: ClientActor, id: string, now = new Date()): Promise<Result> {
-  if (lead.role !== "LEAD") return GONE;
+  if (lead.role !== "LEAD") return gone(lead.t ?? AR);
   let pdfs: string[] = [];
   let erased: { offers: number } | null = null;
   for (let attempt = 1; ; attempt++) {
@@ -100,13 +104,13 @@ export async function deleteClient(lead: ClientActor, id: string, now = new Date
       break;
     } catch (e) {
       if (attempt === 1 && isDeadlock(e)) continue;
-      if (isBusy(e)) return BUSY;
+      if (isBusy(e)) return busy(lead.t ?? AR);
       throw e;
     }
   }
-  if (!erased) return GONE;
+  if (!erased) return gone(lead.t ?? AR);
   await deleteOfferPdfs(pdfs);
   // For the record of privacy requests: which client of which company, who, and how much was erased; never who the client was.
   console.info("[client-delete]", { developer: lead.developerId, client: id, by: lead.id, offers: erased.offers, pdfs: pdfs.length });
-  return { ok: true, message: ERASED_MESSAGE };
+  return { ok: true, message: erasedMessage(lead.t) };
 }

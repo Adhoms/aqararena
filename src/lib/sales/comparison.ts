@@ -1,3 +1,4 @@
+import { AR, type T } from "@/i18n/ui";
 import { paymentBreakdown } from "@/lib/catalog/payment";
 import { buildSchedule, payablePrice, planSteps } from "@/lib/catalog/schedule";
 import { UNITS_NOUN, countAr, formatMoney, isolate } from "@/lib/format";
@@ -132,26 +133,27 @@ export function planFigures(listPrice: number, plans: SalesPlan[], handoverMonth
   });
 }
 
-const EVERY: Record<InstallmentFrequency, string> = { MONTHLY: "شهري", QUARTERLY: "كل ٣ شهور", SEMI_ANNUAL: "كل ٦ شهور", ANNUAL: "كل سنة" };
+const every = (frequency: InstallmentFrequency, t: T): string =>
+  ({ MONTHLY: t("Monthly", "شهري"), QUARTERLY: t("Every 3 months", "كل ٣ شهور"), SEMI_ANNUAL: t("Every 6 months", "كل ٦ شهور"), ANNUAL: t("Every year", "كل سنة") })[frequency];
 
 /** A line of a plan as the table shows it; `value` null when the words say it all; `quiet`: an average beside the real payment. */
 export type PlanLine = { label: string; value: number | null; quiet?: boolean };
 
 /** A plan's lines. «شهري» only for a payment really made every month; any other plan's monthly figure is «متوسط شهري». */
-export function planLines(p: ComparisonPlan): PlanLine[] {
-  if (p.cash) return [{ label: "كاش", value: p.down }];
-  const lines: PlanLine[] = [p.down > 0 ? { label: p.later ? "أول دفعة" : "مقدم", value: p.down } : { label: "من غير مقدم", value: null }];
+export function planLines(p: ComparisonPlan, t: T = AR): PlanLine[] {
+  if (p.cash) return [{ label: t("Cash", "كاش"), value: p.down }];
+  const lines: PlanLine[] = [p.down > 0 ? { label: p.later ? t("First payment", "أول دفعة") : t("Down payment", "مقدم"), value: p.down } : { label: t("No down payment", "من غير مقدم"), value: null }];
   const payment = p.installment !== null && p.frequency !== null;
-  if (payment) lines.push({ label: EVERY[p.frequency!], value: p.installment });
-  if (p.monthly !== null && p.frequency !== "MONTHLY") lines.push({ label: "متوسط شهري", value: p.monthly, quiet: payment });
-  if (p.delivery > 0) lines.push({ label: "عند الاستلام", value: p.delivery });
+  if (payment) lines.push({ label: every(p.frequency!, t), value: p.installment });
+  if (p.monthly !== null && p.frequency !== "MONTHLY") lines.push({ label: t("Monthly average", "متوسط شهري"), value: p.monthly, quiet: payment });
+  if (p.delivery > 0) lines.push({ label: t("On delivery", "عند الاستلام"), value: p.delivery });
   return lines;
 }
 
 /** Why a link can't be made of these units now: those reserved or sold, named; null when none is. A temporary hold doesn't stop it. */
-export function takenMessage(rows: { unit: { label: string }; state: SalesState }[]): string | null {
+export function takenMessage(rows: { unit: { label: string }; state: SalesState }[], t: T = AR): string | null {
   const taken = rows.filter((r) => r.state === "RESERVED" || r.state === "SOLD");
-  return taken.length ? `${taken.map((r) => isolate(r.unit.label)).join("، ")} مبقتش متاحة، شيلها من المقارنة` : null;
+  return taken.length ? t(`${taken.map((r) => isolate(r.unit.label)).join(", ")} ${taken.length === 1 ? "is" : "are"} no longer available, remove ${taken.length === 1 ? "it" : "them"} from the comparison`, `${taken.map((r) => isolate(r.unit.label)).join("، ")} مبقتش متاحة، شيلها من المقارنة`) : null;
 }
 
 type Json = Record<string, unknown>;
@@ -199,10 +201,11 @@ export function asComparisonSnapshot(json: unknown): ComparisonSnapshot | null {
 export const comparisonUrl = (token: string) => `${SITE_URL}/c/${token}`;
 
 /** The WhatsApp message: each unit and its price. The link goes on its own line after it (share.ts whatsappShareUrl). */
+// The message goes to the client, in Arabic.
 export function comparisonMessage(units: Pick<ComparisonUnit, "label" | "project" | "price" | "currency">[]): string {
   return [
-    `مقارنة بين ${countAr(units.length, UNITS_NOUN)}:`,
+    `مقارنة بين ${countAr(units.length, UNITS_NOUN)}:`, // i18n-skip: to the client
     ...units.map((u) => `• ${isolate(u.label)}، ${isolate(u.project)}: ${formatMoney(u.price, "ar", u.currency)}`),
-    "التفاصيل وخطط السداد على الرابط:",
+    "التفاصيل وخطط السداد على الرابط:", // i18n-skip: to the client
   ].join("\n");
 }

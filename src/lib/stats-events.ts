@@ -1,3 +1,4 @@
+import type { T } from "@/i18n/ui";
 // What visitors do on a project that is counted for the developer's statistics. Shared by the
 // browser (which reports an action once per session) and the server (which keeps daily totals).
 
@@ -13,19 +14,20 @@ export const isStatEvent = (v: unknown): v is StatEvent => typeof v === "string"
 /** An event the public site still records: what `/api/track` accepts. */
 export const isRecordedEvent = (v: unknown): v is StatEvent => isStatEvent(v) && !RETIRED_STAT_EVENTS.includes(v);
 
-/** Arabic names for the admin and the developer portal. */
-export const STAT_LABELS: Record<StatEvent, string> = {
-  VIEW: "مشاهدات الصفحة",
-  FAVORITE: "إضافة للمفضلة",
-  COMPARE: "إضافة للمقارنة",
-  OFFER: "فتح ورقة العرض",
-  CALL: "ضغطات الاتصال",
-  WHATSAPP: "ضغطات واتساب المطور",
-  WEBSITE: "زيارة موقع المطور",
-  EMAIL: "ضغطات البريد",
-  BROCHURE: "تحميل البروشور",
-  SHARE: "مشاركة على واتساب",
-};
+/** Names for the admin and the developer portal, in the reader's language. */
+export const statLabel = (event: StatEvent, t: T): string =>
+  ({
+    VIEW: t("Page views", "مشاهدات الصفحة"),
+    FAVORITE: t("Added to favorites", "إضافة للمفضلة"),
+    COMPARE: t("Added to comparison", "إضافة للمقارنة"),
+    OFFER: t("Offer sheet opened", "فتح ورقة العرض"),
+    CALL: t("Call taps", "ضغطات الاتصال"),
+    WHATSAPP: t("Developer WhatsApp taps", "ضغطات واتساب المطور"),
+    WEBSITE: t("Developer website visits", "زيارة موقع المطور"),
+    EMAIL: t("Email taps", "ضغطات البريد"),
+    BROCHURE: t("Brochure downloads", "تحميل البروشور"),
+    SHARE: t("Shared on WhatsApp", "مشاركة على واتساب"),
+  })[event];
 
 /** Contact actions: what a developer most wants to know. */
 export const CONTACT_EVENTS: StatEvent[] = ["CALL", "WHATSAPP", "WEBSITE", "EMAIL"];

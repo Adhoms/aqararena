@@ -1,3 +1,4 @@
+import { AR, type T } from "@/i18n/ui";
 import { emailProblem } from "@/lib/email-typo";
 import type { FormReader } from "@/lib/admin/form";
 import { cairoDayEnd, fromCairoLocal, toCairoLocal } from "./cairo-time";
@@ -11,16 +12,19 @@ import { isDialable, normalizePhone } from "./fields";
 
 export const CLIENT_STAGES = ["NEW", "CONTACTED", "NEGOTIATING", "WON", "LOST"] as const;
 export type ClientStageValue = (typeof CLIENT_STAGES)[number];
-export const STAGE_LABELS: Record<ClientStageValue, string> = {
-  NEW: "جديد",
-  CONTACTED: "اتكلمنا",
-  NEGOTIATING: "بنتفاوض",
-  WON: "اشترى",
-  LOST: "مكمّلش",
-};
+/** A client's stage in the reader's language (Arabic where `t` is left out). */
+export const stageLabel = (stage: ClientStageValue, t: T = AR): string =>
+  ({
+    NEW: t("New", "جديد"),
+    CONTACTED: t("Contacted", "اتكلمنا"),
+    NEGOTIATING: t("Negotiating", "بنتفاوض"),
+    WON: t("Bought", "اشترى"),
+    LOST: t("Dropped", "مكمّلش"),
+  })[stage];
 
 /** The signed-in salesperson. */
-export type ClientActor = { id: string; role: "AGENT" | "LEAD"; developerId: string };
+/** `t`: the language messages about this salesperson's actions are written in (Arabic where left out). */
+export type ClientActor = { id: string; role: "AGENT" | "LEAD"; developerId: string; t?: T };
 /** What the permission rules need to know about a client. */
 export type ClientFacts = { ownerId: string; developerId: string };
 
@@ -36,10 +40,11 @@ export const canDeleteClient = canTransferClient;
 export const canExportClients = (actor: ClientActor) => actor.role === "LEAD";
 
 /** What an erased client's offers and holds say instead of the client's name (decision 1, revised). */
-export const DELETED_CLIENT_NAME = "عميل محذوف";
+export const DELETED_CLIENT_NAME = "عميل محذوف"; // i18n-skip: stored in place of an erased name, as the client's own pages show it
 
 /** A phone typed for a new client that is already someone's in the team. Within one developer only. */
-export const registeredWith = (owner: string, mine: boolean) => (mine ? "العميل ده مسجّل عندك بالفعل، اختاره من عملائك" : `العميل ده مسجّل عند ${owner}`);
+export const registeredWith = (owner: string, mine: boolean, t: T = AR) =>
+  mine ? t("This client is already registered to you, pick them from your clients", "العميل ده مسجّل عندك بالفعل، اختاره من عملائك") : t(`This client is registered to ${owner}`, `العميل ده مسجّل عند ${owner}`);
 
 /**
  * A phone typed for an offer's, a hold's or a comparison's new client that is already a client of the
@@ -111,9 +116,9 @@ export function readClientFields(f: FormReader, n: ClientFieldNames = CLIENT_FIE
   const raw = f.text(n.phone, { max: 40 });
   const phone = raw ? normalizePhone(raw) : null;
   const key = phone ? phoneKey(phone) : null;
-  if (phone && (!isDialable(phone) || !key)) f.errors[n.phone] ??= "اكتب رقم موبايل كامل";
+  if (phone && (!isDialable(phone) || !key)) f.errors[n.phone] ??= f.t("Enter a full mobile number", "اكتب رقم موبايل كامل");
   const email = f.text(n.email, { max: 200 });
-  const wrong = email && emailProblem(email, EMAIL);
+  const wrong = email && emailProblem(email, EMAIL, f.t);
   if (wrong) f.errors[n.email] ??= wrong;
   return { name, phone, phoneKey: key, email };
 }
@@ -134,8 +139,8 @@ export function readClientStatus(f: FormReader, now = new Date()) {
   let nextFollowUpAt: Date | null = null;
   if (typed) {
     nextFollowUpAt = fromCairoLocal(typed);
-    if (!nextFollowUpAt) f.errors.nextFollowUpAt = "اختار يوم وساعة صحيحين";
-    else if (nextFollowUpAt.getTime() > now.getTime() + MAX_FOLLOW_UP_DAYS * DAY) f.errors.nextFollowUpAt = "المتابعة لحد سنة من النهارده بالكتير";
+    if (!nextFollowUpAt) f.errors.nextFollowUpAt = f.t("Choose a valid day and time", "اختار يوم وساعة صحيحين");
+    else if (nextFollowUpAt.getTime() > now.getTime() + MAX_FOLLOW_UP_DAYS * DAY) f.errors.nextFollowUpAt = f.t("The follow-up can be at most a year from today", "المتابعة لحد سنة من النهارده بالكتير");
   }
   return { stage, nextFollowUpAt };
 }
@@ -189,9 +194,9 @@ export function mergeStatus(was: StatusText, typed: StatusText, row: StatusText)
   return { data, clash };
 }
 
-export const CLIENT_CHANGED = "البيانات اتغيّرت وإنت فاتح الصفحة، راجعها واحفظ تاني";
+export const clientChanged = (t: T = AR) => t("The data changed while you had the page open, review it and save again", "البيانات اتغيّرت وإنت فاتح الصفحة، راجعها واحفظ تاني");
 /** Under a field both changed. */
-export const FIELD_CHANGED = "اتغيّرت وإنت فاتح الصفحة";
+export const fieldChanged = (t: T = AR) => t("Changed while you had the page open", "اتغيّرت وإنت فاتح الصفحة");
 
 /** A dated note on the client's file. */
 export function readNote(f: FormReader): string | null {
@@ -199,7 +204,7 @@ export function readNote(f: FormReader): string | null {
 }
 
 export type FollowUpState = "OVERDUE" | "TODAY" | "LATER";
-export const FOLLOW_UP_LABELS: Record<Exclude<FollowUpState, "LATER">, string> = { OVERDUE: "متأخرة", TODAY: "النهارده" };
+export const followUpLabel = (state: Exclude<FollowUpState, "LATER">, t: T = AR): string => (state === "OVERDUE" ? t("Overdue", "متأخرة") : t("Today", "النهارده"));
 
 /** Overdue (its time has passed), today (before Cairo's midnight) or later; null without a follow-up. */
 export function followUpState(at: Date | null, now = new Date()): FollowUpState | null {

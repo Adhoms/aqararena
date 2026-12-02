@@ -1,4 +1,5 @@
-import { FOLLOW_UP_LABELS, STAGE_LABELS, type ClientStageValue, type FollowUpState } from "@/lib/sales/clients";
+import { getT } from "@/i18n/server";
+import { followUpLabel, stageLabel, type ClientStageValue, type FollowUpState } from "@/lib/sales/clients";
 
 // The unit and offer badges' shapes (state-badge.tsx): filled for a sale, brass for what is open, a
 // ring for what is over. A ring, not a border, so every badge is the same height.
@@ -11,18 +12,20 @@ const STAGE_STYLE: Record<ClientStageValue, string> = {
   LOST: "text-muted ring-1 ring-inset ring-line-strong",
 };
 
-/** A client's stage: جديد, اتكلمنا, بنتفاوض, اشترى or مكمّلش. */
-export function StageBadge({ stage, className = "" }: { stage: ClientStageValue; className?: string }) {
-  return <span className={`${pill} ${STAGE_STYLE[stage]} ${className}`}>{STAGE_LABELS[stage]}</span>;
+/** A client's stage: new, contacted, negotiating, bought or dropped. */
+export async function StageBadge({ stage, className = "" }: { stage: ClientStageValue; className?: string }) {
+  const t = await getT();
+  return <span className={`${pill} ${STAGE_STYLE[stage]} ${className}`}>{stageLabel(stage, t)}</span>;
 }
 
 const FOLLOW_UP_STYLE: Record<Exclude<FollowUpState, "LATER">, string> = {
-  OVERDUE: "text-red-700 ring-1 ring-inset ring-red-700/40 dark:text-red-300 dark:ring-red-300/40",
+  OVERDUE: "text-danger ring-1 ring-inset ring-danger/40",
   // The green is too dark to read as text on the dark theme, so there it fills the badge.
   TODAY: "bg-brand/10 text-brand dark:bg-brand dark:text-white",
 };
 
 /** A follow-up due today, or one whose time has passed. */
-export function FollowUpBadge({ state, className = "" }: { state: Exclude<FollowUpState, "LATER">; className?: string }) {
-  return <span className={`${pill} ${FOLLOW_UP_STYLE[state]} ${className}`}>{FOLLOW_UP_LABELS[state]}</span>;
+export async function FollowUpBadge({ state, className = "" }: { state: Exclude<FollowUpState, "LATER">; className?: string }) {
+  const t = await getT();
+  return <span className={`${pill} ${FOLLOW_UP_STYLE[state]} ${className}`}>{followUpLabel(state, t)}</span>;
 }

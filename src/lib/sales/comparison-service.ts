@@ -1,10 +1,11 @@
+import { AR, type T } from "@/i18n/ui";
 import "server-only";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { cairoDate, monthsBetween } from "@/lib/catalog/schedule";
 import { logActivity } from "./activity-log";
 import { plansForType } from "./budget";
-import { CLIENT_BUSY, CLIENT_GONE, lockClient } from "./client-lock";
+import { clientBusy, clientGone, lockClient } from "./client-lock";
 import { pickClient } from "./client-service";
 import { canSeeClient, type ClientActor } from "./clients";
 import { COMPARE_MAX, COMPARE_MIN, COMPARISON_SNAPSHOT_VERSION, asComparisonSnapshot, planFigures, takenMessage, type ComparisonSnapshot, type ComparisonUnit } from "./comparison";
@@ -22,8 +23,8 @@ import { salesClientWhere, salesComparisonWhere, salesUnitWhere } from "./scope"
 // price. With a client, making it and sending it on WhatsApp write lines on the client's file.
 
 export type ComparisonResult = { ok: true; id: string } | { ok: false; message: string };
-export const COUNT_MESSAGE = "اختار من وحدتين لـ ٤ وحدات";
-const BUSY = "المقارنة ماتعملتش دلوقتي، جرّب تاني بعد شوية";
+export const countMessage = (t: T = AR) => t("Choose from 2 to 4 units", "اختار من وحدتين لـ ٤ وحدات");
+const busy = (t: T) => t("The comparison wasn't made right now, try again shortly", "المقارنة ماتعملتش دلوقتي، جرّب تاني بعد شوية");
 const dec = (v: Prisma.Decimal | null) => (v === null ? null : Number(v));
 
 /** A unit on the compare page: what a comparison would freeze (`unit`), and its state now, which is never frozen. */
@@ -43,11 +44,11 @@ export async function comparisonRows(me: ClientActor, unitIds: string[], now = n
       price: true,
       availability: true,
       typologyId: true,
-      holds: { where: salesHoldWhere(me.developerId, now), take: 1, select: { salesAccountId: true, expiresAt: true, salesAccount: { select: { nameAr: true } } } },
+      holds: { where: salesHoldWhere(me.developerId, now), take: 1, select: { salesAccountId: true, expiresAt: true, salesAccount: { select: { nameAr: true, nameEn: true } } } },
       typology: {
         select: {
           code: true,
-          nameAr: true,
+          nameAr: true, nameEn: true,
           subType: true,
           bedrooms: true,
           buaM2: true,
@@ -55,7 +56,7 @@ export async function comparisonRows(me: ClientActor, unitIds: string[], now = n
           roofM2: true,
           priceFrom: true,
           projectId: true,
-          project: { select: { nameAr: true, currency: true, deliveryDate: true } },
+          project: { select: { nameAr: true, nameEn: true, currency: true, deliveryDate: true } },
         },
       },
     },
@@ -110,22 +111,23 @@ export async function createComparison(
   input: { unitIds: string[]; clientId: string | null },
   refuse: () => Promise<string | null> = async () => null,
 ): Promise<ComparisonResult> {
+  const t = me.t ?? AR;
   const ids = [...new Set(input.unitIds)];
-  if (ids.length < COMPARE_MIN || ids.length > COMPARE_MAX) return { ok: false, message: COUNT_MESSAGE };
+  if (ids.length < COMPARE_MIN || ids.length > COMPARE_MAX) return { ok: false, message: countMessage(t) };
   // Every id is checked against the developer's Sales inventory. One that isn't there (left it since the
   // page was opened, or never was in it) stops the link, so the client never gets fewer units than were chosen.
   const rows = await comparisonRows(me, ids);
-  if (rows.length < ids.length) return { ok: false, message: "فيه وحدة مش في مخزون شركتك أو اتشالت. راجع المقارنة وجرّب تاني" };
-  const taken = takenMessage(rows);
+  if (rows.length < ids.length) return { ok: false, message: t("A unit isn't in your company's inventory or was removed. Check the comparison and try again", "فيه وحدة مش في مخزون شركتك أو اتشالت. راجع المقارنة وجرّب تاني") };
+  const taken = takenMessage(rows, t);
   if (taken) return { ok: false, message: taken };
   const account = await db.salesAccount.findFirst({
     where: { id: me.id, developerId: me.developerId, status: "ACTIVE", developer: { salesEnabled: true } },
-    select: { nameAr: true, phone: true, whatsapp: true, email: true, developer: { select: { nameAr: true, logoUrl: true, hotline: true } } },
+    select: { nameAr: true, nameEn: true, phone: true, whatsapp: true, email: true, developer: { select: { nameAr: true, nameEn: true, logoUrl: true, hotline: true } } },
   });
-  if (!account) return { ok: false, message: "حسابك اتوقف. كلّم الشركة" };
+  if (!account) return { ok: false, message: t("Your account is suspended. Talk to the company", "حسابك اتوقف. كلّم الشركة") };
   // Looked at here so a wrong client uses none of the limit; locked and read again in the transaction.
   if (input.clientId && !(await db.client.findFirst({ where: { id: input.clientId, ...salesClientWhere(me) }, select: { id: true } }))) {
-    return { ok: false, message: CLIENT_GONE };
+    return { ok: false, message: clientGone(t) };
   }
   const refusal = await refuse();
   if (refusal) return { ok: false, message: refusal };
@@ -158,7 +160,7 @@ export async function createComparison(
     }, TX_OPTIONS);
   } catch (e) {
     // With a client, it is being deleted or transferred at this moment.
-    if (isBusy(e)) return { ok: false, message: input.clientId ? CLIENT_BUSY : BUSY };
+    if (isBusy(e)) return { ok: false, message: input.clientId ? clientBusy(t) : busy(t) };
     throw e;
   }
 }
@@ -183,7 +185,7 @@ export async function loadComparison(me: ClientActor, id: string) {
       sharedAt: true,
       salesAccountId: true,
       snapshot: true,
-      salesAccount: { select: { nameAr: true } },
+      salesAccount: { select: { nameAr: true, nameEn: true } },
       client: { select: { id: true, name: true, phone: true, ownerId: true, developerId: true } },
     },
   });

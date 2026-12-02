@@ -4,7 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 // over the last 30 days, the busiest first. The counting queries are in team-service.ts.
 
 export const TEAM_DAYS = 30;
-export type TeamMember = { id: string; nameAr: string; role: "AGENT" | "LEAD"; status: string };
+export type TeamMember = { id: string; nameAr: string; nameEn?: string | null; role: "AGENT" | "LEAD"; status: string };
 /** Offers issued, holds placed and sales (holds confirmed) in the period; live holds right now. */
 export type TeamFigures = { offers: number; holds: number; sales: number; live: number };
 export type TeamRow = TeamMember & TeamFigures;

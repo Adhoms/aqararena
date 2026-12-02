@@ -2,6 +2,7 @@
 
 import { createContext, useActionState, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, startTransition, type ReactNode } from "react";
 import type { FormState } from "@/lib/admin/form";
+import { useT } from "@/i18n/client";
 
 type Action = (prev: FormState, data: FormData) => Promise<FormState>;
 
@@ -49,22 +50,23 @@ type FormProps = {
   confirmText?: string;
   /** The submit button's class (default "admin-btn"), e.g. "admin-btn-ghost" for a secondary action. */
   submitClassName?: string;
-  /** Shown on the button while the action runs (default «جارٍ الحفظ…»). */
+  /** Shown on the button while the action runs (default "Saving…"). */
   pendingLabel?: string;
 };
 
 function FormBody({
   action,
   children,
-  submitLabel = "حفظ",
+  submitLabel,
   resetOnSuccess = false,
   className = "",
   confirmText,
   submitClassName = "admin-btn",
-  pendingLabel = "جارٍ الحفظ…",
+  pendingLabel,
   onHide,
   onSent,
 }: Omit<FormProps, "secret" | "startOver"> & { onHide?: () => void }) {
+  const t = useT();
   const ref = useRef<HTMLFormElement>(null);
   const report = useContext(FormResultContext);
   // The submit went through: its action redirected. Only that marks it, never the submit itself: the user may
@@ -151,10 +153,10 @@ function FormBody({
       {children}
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" disabled={pending} className={submitClassName}>
-          {pending ? pendingLabel : submitLabel}
+          {pending ? (pendingLabel ?? t("Saving…", "جارٍ الحفظ…")) : (submitLabel ?? t("Save", "حفظ"))}
         </button>
         {!report && (
-          <p role="status" aria-live="polite" className={`text-sm ${state.ok ? "admin-ok" : "text-red-700 dark:text-red-300"}`}>
+          <p role="status" aria-live="polite" className={`text-sm ${state.ok ? "admin-ok" : "text-danger"}`}>
             {!pending && state.message}
           </p>
         )}
@@ -174,7 +176,7 @@ function FormBody({
               );
             }}
           >
-            {copied ? "اتنسخ" : "نسخ"}
+            {copied ? t("Copied", "اتنسخ") : t("Copy", "نسخ")}
           </button>
         </div>
       )}
@@ -186,15 +188,24 @@ function FormBody({
 export function DeleteButton({
   action,
   fields,
-  confirmText = "حذف نهائي؟ لا يمكن التراجع.",
-  label = "حذف",
+  confirmText,
+  label,
 }: {
   action: (data: FormData) => Promise<void>;
   fields: Record<string, string>;
   confirmText?: string;
   label?: string;
 }) {
-  return <ConfirmForm action={action} fields={fields} confirmText={confirmText} label={label} className="admin-btn-danger" />;
+  const t = useT();
+  return (
+    <ConfirmForm
+      action={action}
+      fields={fields}
+      confirmText={confirmText ?? t("Delete permanently? This can't be undone.", "حذف نهائي؟ لا يمكن التراجع.")}
+      label={label ?? t("Delete", "حذف")}
+      className="admin-btn-danger"
+    />
+  );
 }
 
 /** A small form for a status toggle; asks first when `confirmText` is set. */

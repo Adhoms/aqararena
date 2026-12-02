@@ -11,7 +11,8 @@ import { matchTypologies } from "./match-typologies";
 import { PHOTO_GROUPS } from "@/lib/property";
 import { isTypePlan } from "@/lib/type-plans";
 import { LIMITS, type DraftErrors, type Fields, type MediaItem, type ProfileDraft, type ProjectDraft } from "./draft-types";
-import { ALL_PROFILE_FIELDS, ALL_PROJECT_FIELDS, DISTANCE_FIELDS, PLAN_FIELDS, TYPOLOGY_FIELDS } from "./fields";
+import type { T } from "@/i18n/ui";
+import { DISTANCE_KEYS, PLAN_KEYS, PROFILE_KEYS, PROJECT_KEYS, TYPOLOGY_KEYS } from "./fields";
 
 // Turning live records into drafts, checking drafts with the admin's rules, and writing an
 // approved draft to the live tables.
@@ -119,7 +120,7 @@ export function draftFromDeveloper(d: {
   hqAddressEn: string | null;
 }): ProfileDraft {
   const profile: Fields = {};
-  for (const f of ALL_PROFILE_FIELDS) profile[f.key] = str((d as Record<string, unknown>)[f.key] as string | number | null);
+  for (const key of PROFILE_KEYS) profile[key] = str((d as Record<string, unknown>)[key] as string | number | null);
   return { profile };
 }
 
@@ -139,15 +140,14 @@ function cleanFields(input: unknown, keys: string[]): Fields {
 }
 
 const list = (v: unknown, max: number): unknown[] => (Array.isArray(v) ? v.slice(0, max) : []);
-const keys = (defs: { key: string }[]) => defs.map((d) => d.key);
 
 /** Keeps only known fields with string values, so a draft can't carry anything unexpected. */
 export function parseProjectDraft(input: unknown): ProjectDraft {
   const o = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   return {
-    project: cleanFields(o.project, keys(ALL_PROJECT_FIELDS)),
-    typologies: list(o.typologies, LIMITS.typologies).map((t) => cleanFields(t, [...keys(TYPOLOGY_FIELDS), "liveId"])),
-    plans: list(o.plans, LIMITS.plans).map((p) => cleanFields(p, keys(PLAN_FIELDS))),
+    project: cleanFields(o.project, PROJECT_KEYS),
+    typologies: list(o.typologies, LIMITS.typologies).map((t) => cleanFields(t, [...TYPOLOGY_KEYS, "liveId"])),
+    plans: list(o.plans, LIMITS.plans).map((p) => cleanFields(p, PLAN_KEYS)),
     media: list(o.media, LIMITS.media).map((m) => {
       const f = cleanFields(m, ["kind", "group", "url", "captionAr", "captionEn", "typologyCode"]);
       const n = (k: string) => {
@@ -165,13 +165,13 @@ export function parseProjectDraft(input: unknown): ProjectDraft {
         height: n("height"),
       } satisfies MediaItem;
     }),
-    distances: list(o.distances, LIMITS.distances).map((d) => cleanFields(d, keys(DISTANCE_FIELDS))),
+    distances: list(o.distances, LIMITS.distances).map((d) => cleanFields(d, DISTANCE_KEYS)),
   };
 }
 
 export function parseProfileDraft(input: unknown): ProfileDraft {
   const o = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  return { profile: cleanFields(o.profile, keys(ALL_PROFILE_FIELDS)) };
+  return { profile: cleanFields(o.profile, PROFILE_KEYS) };
 }
 
 // ─── Checking ───────────────────────────────────────────────────────────
@@ -185,13 +185,13 @@ function form(fields: Fields): FormData {
   return data;
 }
 
-function run<T>(fields: Fields, read: (f: FormReader) => T, prefix: string, errors: DraftErrors, extra?: (f: FormReader) => void) {
-  const f = new FormReader(form(fields));
+function run<V>(fields: Fields, read: (f: FormReader) => V, prefix: string, errors: DraftErrors, t: T, extra?: (f: FormReader) => void) {
+  const f = new FormReader(form(fields), t);
   const values = read(f);
   extra?.(f);
   // Developers never type a slug; a missing English name explains it.
   if (f.errors.slug) {
-    f.errors.nameEn ??= "اكتب الاسم بالإنجليزية بحروف إنجليزية";
+    f.errors.nameEn ??= t("Write the name in English letters", "اكتب الاسم بالإنجليزية بحروف إنجليزية");
     delete f.errors.slug;
   }
   for (const [k, m] of Object.entries(f.errors)) errors[`${prefix}.${k}`] = m;
@@ -211,38 +211,38 @@ export type CheckedProject = {
   distances: { placeAr: string; placeEn: string; minutes: number }[];
 };
 
-export async function checkProjectDraft(draft: ProjectDraft): Promise<{ errors: DraftErrors; values: CheckedProject }> {
+export async function checkProjectDraft(draft: ProjectDraft, t: T): Promise<{ errors: DraftErrors; values: CheckedProject }> {
   const errors: DraftErrors = {};
-  const project = run(draft.project, readProject, "project", errors);
+  const project = run(draft.project, readProject, "project", errors, t);
   const areaId = typeof draft.project.areaId === "string" && draft.project.areaId ? draft.project.areaId : null;
-  if (!areaId) errors["project.areaId"] = "اختار المنطقة";
-  else if (!(await db.area.findUnique({ where: { id: areaId }, select: { id: true } }))) errors["project.areaId"] = "منطقة غير معروفة";
+  if (!areaId) errors["project.areaId"] = t("Choose the area", "اختار المنطقة");
+  else if (!(await db.area.findUnique({ where: { id: areaId }, select: { id: true } }))) errors["project.areaId"] = t("Unknown area", "منطقة غير معروفة");
 
   const codes = new Set<string>();
-  const typologies = draft.typologies.map((t, i) => {
-    const v = run(t, readTypology, `typologies.${i}`, errors);
+  const typologies = draft.typologies.map((row, i) => {
+    const v = run(row, readTypology, `typologies.${i}`, errors, t);
     const code = v.code.toLowerCase();
-    if (code && codes.has(code)) errors[`typologies.${i}.code`] = "الكود ده متكرر";
+    if (code && codes.has(code)) errors[`typologies.${i}.code`] = t("This code is repeated", "الكود ده متكرر");
     codes.add(code);
-    return { ...v, liveId: typeof t.liveId === "string" && t.liveId ? t.liveId : null };
+    return { ...v, liveId: typeof row.liveId === "string" && row.liveId ? row.liveId : null };
   });
-  if (typologies.length === 0) errors["typologies"] = "أضف نموذج وحدة واحد على الأقل بسعر";
+  if (typologies.length === 0) errors["typologies"] = t("Add at least one unit model with a price", "أضف نموذج وحدة واحد على الأقل بسعر");
 
   const plans = draft.plans.map((p, i) => {
-    const v = run({ ...p, isActive: "on" }, readPaymentPlan, `plans.${i}`, errors);
+    const v = run({ ...p, isActive: "on" }, readPaymentPlan, `plans.${i}`, errors, t);
     const code = typeof p.typologyCode === "string" && p.typologyCode.trim() ? p.typologyCode.trim() : null;
-    if (code && !codes.has(code.toLowerCase())) errors[`plans.${i}.typologyCode`] = "مافيش نموذج بالكود ده";
+    if (code && !codes.has(code.toLowerCase())) errors[`plans.${i}.typologyCode`] = t("There is no model with this code", "مافيش نموذج بالكود ده");
     return { ...v, typologyCode: code };
   });
 
   const media = draft.media.map((m, i) => {
     const kind = (MEDIA_KINDS as readonly string[]).includes(m.kind) ? (m.kind as (typeof MEDIA_KINDS)[number]) : null;
     const group = (PHOTO_GROUPS as readonly string[]).includes(m.group) ? (m.group as (typeof PHOTO_GROUPS)[number]) : null;
-    if (!kind) errors[`media.${i}.kind`] = "اختار النوع";
-    if (kind === "IMAGE" && !group) errors[`media.${i}.group`] = "اختار التبويب";
-    if (!/^https:\/\/\S+$/.test(m.url)) errors[`media.${i}.url`] = "رابط غير صالح";
+    if (!kind) errors[`media.${i}.kind`] = t("Choose the type", "اختار النوع");
+    if (kind === "IMAGE" && !group) errors[`media.${i}.group`] = t("Choose the tab", "اختار التبويب");
+    if (!/^https:\/\/\S+$/.test(m.url)) errors[`media.${i}.url`] = t("Invalid link", "رابط غير صالح");
     const typed = kind && isTypePlan(kind) ? m.typologyCode?.trim().toLowerCase() : "";
-    if (typed && !codes.has(typed)) errors[`media.${i}.typologyCode`] = "النموذج ده اتشال أو كوده اتغيّر، اختار النموذج تاني";
+    if (typed && !codes.has(typed)) errors[`media.${i}.typologyCode`] = t("That model was removed or its code changed. Choose the model again", "النموذج ده اتشال أو كوده اتغيّر، اختار النموذج تاني");
     return {
       kind: kind ?? "IMAGE",
       group: kind === "IMAGE" ? group : null,
@@ -256,7 +256,7 @@ export async function checkProjectDraft(draft: ProjectDraft): Promise<{ errors: 
   });
 
   const distances = draft.distances.map((d, i) => {
-    const f = new FormReader(form(d));
+    const f = new FormReader(form(d), t);
     const v = { placeAr: f.requiredText("placeAr", 200), placeEn: f.requiredText("placeEn", 200), minutes: f.int("minutes", { required: true, min: 0, max: 600 }) ?? 0 };
     for (const [k, m] of Object.entries(f.errors)) errors[`distances.${i}.${k}`] = m;
     return v;
@@ -266,9 +266,9 @@ export async function checkProjectDraft(draft: ProjectDraft): Promise<{ errors: 
   return { errors, values: { project, currencyGiven, areaId, typologies, plans, media, distances } };
 }
 
-export function checkProfileDraft(draft: ProfileDraft) {
+export function checkProfileDraft(draft: ProfileDraft, t: T) {
   const errors: DraftErrors = {};
-  const values = run(draft.profile, readDeveloper, "profile", errors);
+  const values = run(draft.profile, readDeveloper, "profile", errors, t);
   return { errors, values };
 }
 

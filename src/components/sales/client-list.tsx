@@ -1,11 +1,14 @@
+import { nameIn } from "@/i18n/ui";
 import Link from "next/link";
-import { formatDateTimeAr } from "@/lib/format";
+import { formatDateTimeUi } from "@/lib/format";
 import type { ClientRow } from "@/lib/sales/client-service";
 import { followUpState } from "@/lib/sales/clients";
 import { FollowUpBadge, StageBadge } from "./client-badges";
+import { getT } from "@/i18n/server";
 
 /** Clients as rows: name (to the file), phone, owner for a team lead, next follow-up, stage. */
-export function ClientList({ clients, now, showOwner = false }: { clients: ClientRow[]; now: Date; showOwner?: boolean }) {
+export async function ClientList({ clients, now, showOwner = false }: { clients: ClientRow[]; now: Date; showOwner?: boolean }) {
+  const t = await getT();
   return (
     <ul className="m-0 flex list-none flex-col p-0">
       {clients.map((c) => {
@@ -20,11 +23,11 @@ export function ClientList({ clients, now, showOwner = false }: { clients: Clien
                 <span className="text-sm break-words text-muted">
                   {c.phone && <bdi dir="ltr">{c.phone}</bdi>}
                   {c.phone && showOwner && " · "}
-                  {showOwner && <bdi>{c.owner.nameAr}</bdi>}
+                  {showOwner && <bdi>{nameIn(t, c.owner.nameAr, c.owner.nameEn)}</bdi>}
                 </span>
               )}
               {c.nextFollowUpAt && (
-                <span className={`text-sm ${due === "OVERDUE" ? "text-red-700 dark:text-red-300" : "text-body"}`}>المتابعة: {formatDateTimeAr(c.nextFollowUpAt)}</span>
+                <span className={`text-sm ${due === "OVERDUE" ? "text-danger" : "text-body"}`}>{t("Follow-up:", "المتابعة:")} {formatDateTimeUi(c.nextFollowUpAt, t.locale)}</span>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">

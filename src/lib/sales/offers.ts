@@ -1,3 +1,4 @@
+import { AR, type T } from "@/i18n/ui";
 import type { FormReader } from "@/lib/admin/form";
 import { OFFER_CLIENT_FIELDS, readClientFields, type ClientChoice } from "./clients";
 
@@ -16,7 +17,8 @@ export type OfferStatusValue = "PENDING_APPROVAL" | "ISSUED" | "CANCELLED";
 export type DiscountLimits = { agentDiscountPct: number; leadDiscountPct: number };
 
 /** The signed-in salesperson. */
-export type OfferActor = { id: string; role: "AGENT" | "LEAD"; developerId: string };
+/** `t`: the language messages about this salesperson's actions are written in (Arabic where left out). */
+export type OfferActor = { id: string; role: "AGENT" | "LEAD"; developerId: string; t?: T };
 /** What the permission rules need to know about an offer. */
 export type OfferFacts = { salesAccountId: string; developerId: string; status: OfferStatusValue };
 
@@ -30,11 +32,11 @@ export type DiscountDecision = { ok: false; message: string } | { ok: true; stat
  * Within the role's own limit the offer goes out at once; above it, it waits for a team lead. Above
  * the team lead's limit it is refused for everyone, so no request reaches a lead who can't approve it.
  */
-export function discountDecision(role: OfferActor["role"], discountPct: number, limits: DiscountLimits): DiscountDecision {
+export function discountDecision(role: OfferActor["role"], discountPct: number, limits: DiscountLimits, t: T = AR): DiscountDecision {
   const d = hundredths(discountPct);
-  if (!Number.isFinite(d) || d < 0 || d > hundredths(DISCOUNT_CAP)) return { ok: false, message: `الخصم من 0 لـ ${DISCOUNT_CAP}%` };
+  if (!Number.isFinite(d) || d < 0 || d > hundredths(DISCOUNT_CAP)) return { ok: false, message: t(`The discount must be from 0 to ${DISCOUNT_CAP}%`, `الخصم من 0 لـ ${DISCOUNT_CAP}%`) };
   const lead = hundredths(limits.leadDiscountPct);
-  if (d > lead) return { ok: false, message: lead === 0 ? "الشركة لسه ماحددتش خصم على العروض" : `أقصى خصم ${pctText(limits.leadDiscountPct)}%` };
+  if (d > lead) return { ok: false, message: lead === 0 ? t("The company hasn't set a discount on offers yet", "الشركة لسه ماحددتش خصم على العروض") : t(`Maximum discount ${pctText(limits.leadDiscountPct)}%`, `أقصى خصم ${pctText(limits.leadDiscountPct)}%`) };
   const own = role === "LEAD" ? lead : hundredths(limits.agentDiscountPct);
   return { ok: true, status: d <= own ? "ISSUED" : "PENDING_APPROVAL" };
 }
@@ -53,14 +55,16 @@ export const offerValidUntil = (issuedAt: Date, days: number) => new Date(issued
 
 export const OFFER_STATES = ["VALID", "PENDING", "EXPIRED", "PRICE_CHANGED", "UNIT_TAKEN", "CANCELLED"] as const;
 export type OfferState = (typeof OFFER_STATES)[number];
-export const OFFER_STATE_LABELS: Record<OfferState, string> = {
-  VALID: "ساري",
-  PENDING: "مستني موافقة",
-  EXPIRED: "انتهت صلاحيته",
-  PRICE_CHANGED: "السعر اتغيّر",
-  UNIT_TAKEN: "الوحدة اتباعت أو اتحجزت",
-  CANCELLED: "اتلغى",
-};
+/** An offer's state in the reader's language (Arabic where `t` is left out). */
+export const offerStateLabel = (state: OfferState, t: T = AR): string =>
+  ({
+    VALID: t("Valid", "ساري"),
+    PENDING: t("Waiting for approval", "مستني موافقة"),
+    EXPIRED: t("Expired", "انتهت صلاحيته"),
+    PRICE_CHANGED: t("Price changed", "السعر اتغيّر"),
+    UNIT_TAKEN: t("Unit sold or reserved", "الوحدة اتباعت أو اتحجزت"),
+    CANCELLED: t("Cancelled", "اتلغى"),
+  })[state];
 
 /** The unit now: available; held by another salesperson; or taken (reserved, sold, deleted, or out of Sales). */
 export type UnitNow = "AVAILABLE" | "HELD_BY_OTHER" | "TAKEN";
@@ -119,11 +123,11 @@ function readDiscount(f: FormReader, name: string): number | null {
   if (!raw) return null;
   const pct = parsePct(raw);
   if (pct && pct.decimals > 2) {
-    f.errors[name] = "رقمين بعد العلامة بالكتير";
+    f.errors[name] = f.t("At most two digits after the point", "رقمين بعد العلامة بالكتير");
     return null;
   }
   if (!pct || pct.value > DISCOUNT_CAP) {
-    f.errors[name] = `اكتب نسبة من 0 لـ ${DISCOUNT_CAP}`;
+    f.errors[name] = f.t(`Enter a percentage from 0 to ${DISCOUNT_CAP}`, `اكتب نسبة من 0 لـ ${DISCOUNT_CAP}`);
     return null;
   }
   return pct.value;
@@ -131,7 +135,7 @@ function readDiscount(f: FormReader, name: string): number | null {
 
 function readValidity(f: FormReader, name: string): number | null {
   const days = f.int(name, { required: true, min: OFFER_VALIDITY_MIN, max: OFFER_VALIDITY_MAX });
-  if (f.errors[name] && f.errors[name] !== "هذا الحقل مطلوب") f.errors[name] = `اكتب عدد أيام من ${OFFER_VALIDITY_MIN} لـ ${OFFER_VALIDITY_MAX}`;
+  if (f.errors[name] && f.errors[name] !== f.t("This field is required", "هذا الحقل مطلوب")) f.errors[name] = f.t(`Enter a number of days from ${OFFER_VALIDITY_MIN} to ${OFFER_VALIDITY_MAX}`, `اكتب عدد أيام من ${OFFER_VALIDITY_MIN} لـ ${OFFER_VALIDITY_MAX}`);
   return days;
 }
 
@@ -140,7 +144,7 @@ export function readOfferSettings(f: FormReader) {
   const offerValidityDays = readValidity(f, "offerValidityDays");
   const agentDiscountPct = readDiscount(f, "agentDiscountPct") ?? 0;
   const leadDiscountPct = readDiscount(f, "leadDiscountPct") ?? 0;
-  if (f.ok && hundredths(agentDiscountPct) > hundredths(leadDiscountPct)) f.errors.agentDiscountPct = "حد السيلز مايعدّيش حد قائد الفريق";
+  if (f.ok && hundredths(agentDiscountPct) > hundredths(leadDiscountPct)) f.errors.agentDiscountPct = f.t("The salesperson's limit can't exceed the team lead's", "حد السيلز مايعدّيش حد قائد الفريق");
   return { offerValidityDays: offerValidityDays ?? DEFAULT_OFFER_VALIDITY, agentDiscountPct, leadDiscountPct };
 }
 
@@ -150,12 +154,12 @@ export function readOfferSettings(f: FormReader) {
  */
 export function readOfferForm(f: FormReader) {
   const unitId = f.id("unitId");
-  if (!unitId) f.errors.unitId = "الوحدة مش معروفة، افتح العرض من صفحة الوحدة";
+  if (!unitId) f.errors.unitId = f.t("Unknown unit, open the offer from the unit's page", "الوحدة مش معروفة، افتح العرض من صفحة الوحدة");
   const planId = f.id("planId");
-  if (!planId) f.errors.planId = "اختار خطة السداد";
+  if (!planId) f.errors.planId = f.t("Choose the payment plan", "اختار خطة السداد");
   const typedClient = f.raw("clientId");
   const clientId = typedClient ? f.id("clientId") : null;
-  if (typedClient && !clientId) f.errors.clientId = "اختار العميل من القايمة";
+  if (typedClient && !clientId) f.errors.clientId = f.t("Choose the client from the list", "اختار العميل من القايمة");
   const client: ClientChoice = typedClient ? { id: clientId ?? "" } : { new: readClientFields(f, OFFER_CLIENT_FIELDS) };
   return {
     unitId,

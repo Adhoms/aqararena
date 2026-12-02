@@ -6,6 +6,7 @@ import { AmbientBackground } from "@/components/ambient-background";
 import { CompareTray } from "@/components/compare/compare-tray";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { ThemeSync } from "@/components/theme-toggle";
 import { ClickTracker } from "@/components/stats/tracker";
 import { Spotlight } from "@/components/spotlight";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
@@ -67,6 +68,7 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="flex min-h-full flex-col font-sans leading-relaxed">
+        <ThemeSync />
         <a
           href="#main"
           className="press fixed top-3 start-3 z-50 -translate-y-24 rounded-full bg-brass-light px-5 py-2.5 font-medium text-deep no-underline transition-transform focus:translate-y-0 hover:text-deep print:hidden"

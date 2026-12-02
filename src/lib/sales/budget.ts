@@ -1,3 +1,4 @@
+import { AR, type T } from "@/i18n/ui";
 import { paymentBreakdown } from "@/lib/catalog/payment";
 import type { PaymentPlan } from "@/lib/catalog/types";
 
@@ -8,7 +9,8 @@ import type { PaymentPlan } from "@/lib/catalog/types";
 export const BUDGET_BASES = ["total", "down", "monthly"] as const;
 export type BudgetBasis = (typeof BUDGET_BASES)[number];
 /** What the budget amount is. The monthly figure is the plan's installments spread over its months, so on a quarterly plan it is an average. */
-export const BASIS_LABELS: Record<BudgetBasis, string> = { total: "السعر الكلي", down: "المقدم", monthly: "القسط (متوسط شهري)" };
+export const basisLabel = (basis: BudgetBasis, t: T = AR): string =>
+  ({ total: t("Total price", "السعر الكلي"), down: t("Down payment", "المقدم"), monthly: t("Instalment (monthly average)", "القسط (متوسط شهري)") })[basis];
 
 /** An active payment plan as Sales reads it: the catalog's terms plus its id, the unit type it is limited to, and its maintenance. */
 export type SalesPlan = PaymentPlan & { id: string; typologyId: string | null; maintenancePct?: number };
@@ -42,10 +44,13 @@ export function fitsBudget(figure: BudgetFigure | null, amount: number): figure 
 }
 
 /** A plan's name, or its terms when the developer didn't name it. */
-export function planLabel(plan: Pick<SalesPlan, "name" | "downPaymentPct" | "years" | "cashDiscountPct">): string {
-  const named = plan.name.ar.trim() || plan.name.en.trim();
+export function planLabel(plan: Pick<SalesPlan, "name" | "downPaymentPct" | "years" | "cashDiscountPct">, t: T = AR): string {
+  const named = (t.locale === "en" ? plan.name.en.trim() || plan.name.ar.trim() : plan.name.ar.trim() || plan.name.en.trim());
   if (named) return named;
-  if (plan.years === 0) return plan.cashDiscountPct ? `كاش (خصم ${plan.cashDiscountPct}%)` : "كاش";
-  const years = plan.years === 1 ? "سنة" : plan.years === 2 ? "سنتين" : `${plan.years} ${plan.years <= 10 ? "سنين" : "سنة"}`;
-  return `${plan.downPaymentPct}% مقدم · ${years}`;
+  if (plan.years === 0) return plan.cashDiscountPct ? t(`Cash (${plan.cashDiscountPct}% discount)`, `كاش (خصم ${plan.cashDiscountPct}%)`) : t("Cash", "كاش");
+  const years = t(
+    plan.years === 1 ? "1 year" : `${plan.years} years`,
+    plan.years === 1 ? "سنة" : plan.years === 2 ? "سنتين" : `${plan.years} ${plan.years <= 10 ? "سنين" : "سنة"}`,
+  );
+  return t(`${plan.downPaymentPct}% down · ${years}`, `${plan.downPaymentPct}% مقدم · ${years}`);
 }

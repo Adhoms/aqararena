@@ -24,7 +24,7 @@ export async function teamLeadIds(tx: Tx, developerId: string): Promise<string[]
 
 /** A salesperson's name, for the notice that says who did it. */
 export async function nameOf(tx: Tx, salesAccountId: string): Promise<string> {
-  return (await tx.salesAccount.findUnique({ where: { id: salesAccountId }, select: { nameAr: true } }))?.nameAr ?? "قائد الفريق";
+  return (await tx.salesAccount.findUnique({ where: { id: salesAccountId }, select: { nameAr: true, nameEn: true } }))?.nameAr ?? "قائد الفريق"; // i18n-skip: stored in the notice; shown as stored
 }
 
 /** An offer was decided or cancelled: nobody needs to look at its request any more. */

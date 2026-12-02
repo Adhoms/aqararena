@@ -6,20 +6,13 @@ import { saveSubmission } from "@/app/portal/actions";
 import { checkFile, uploadFile } from "@/components/admin/upload";
 import { SCHEDULE_INPUT, ScheduleHint, SchedulePreview, previewError } from "@/components/admin/schedule-field";
 import { IMAGE_TYPES } from "@/lib/admin/upload-config";
-import { moneyAr } from "@/lib/format";
+import { moneyUi } from "@/lib/format";
+import type { Locale } from "@/i18n/config";
 import { LIMITS, type DraftErrors, type Fields, type MediaItem, type ProfileDraft, type ProjectDraft } from "@/lib/portal/draft-types";
 import { followRenamedCodes, isTypePlan } from "@/lib/type-plans";
-import {
-  DISTANCE_FIELDS,
-  PLAN_FIELDS,
-  PORTAL_MEDIA_KINDS,
-  PORTAL_PHOTO_GROUPS,
-  PROFILE_FIELDS,
-  PROJECT_FIELDS,
-  TYPOLOGY_FIELDS,
-  type FieldDef,
-} from "@/lib/portal/fields";
+import { distanceFields, planFields, portalMediaKinds, portalPhotoGroups, profileFields, projectFields, typologyFields, type FieldDef } from "@/lib/portal/fields";
 import { isCurrency } from "@/lib/property";
+import { useT } from "@/i18n/client";
 
 // The portal's editors. Everything lives in the browser until "save draft" or "send for review";
 // the server checks the whole draft with the admin's rules and sends back field errors by path.
@@ -45,6 +38,7 @@ function Field({
   areas?: Option[];
   folder: string;
 }) {
+  const t = useT();
   const text = typeof value === "string" ? value : "";
   const invalid = error ? true : undefined;
   const id = useId();
@@ -74,7 +68,7 @@ function Field({
             </label>
           ))}
         </div>
-        {error && <span className="text-xs text-red-700 dark:text-red-300">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </fieldset>
     );
   }
@@ -84,7 +78,7 @@ function Field({
   if (def.type === "schedule") {
     // Only the title is the label; the check, the hint and the error are tied to the field by
     // aria-describedby. The server's message is left out only when the live check says the same.
-    const showError = error && error !== previewError(text);
+    const showError = error && error !== previewError(text, t);
     return (
       <div className={`flex flex-col gap-1.5 text-sm ${SPAN[def.span ?? 1]}`}>
         <label htmlFor={`${id}-input`}>{label}</label>
@@ -104,7 +98,7 @@ function Field({
           </span>
         )}
         {showError && (
-          <span id={`${id}-error`} className="text-xs text-red-700 dark:text-red-300">
+          <span id={`${id}-error`} className="text-xs text-danger">
             {error}
           </span>
         )}
@@ -116,7 +110,7 @@ function Field({
     const list = def.type === "area" ? (areas ?? []) : def.choices!;
     control = (
       <select className="admin-input" value={text} aria-invalid={invalid} onChange={(e) => onChange(e.target.value)}>
-        <option value="">— اختر —</option>
+        <option value="">{t("— Choose —", "— اختر —")}</option>
         {list.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -142,12 +136,13 @@ function Field({
       {label}
       {control}
       {def.hint && <span className="text-xs text-muted">{def.hint}</span>}
-      {error && <span className="text-xs text-red-700 dark:text-red-300">{error}</span>}
+      {error && <span className="text-xs text-danger">{error}</span>}
     </label>
   );
 }
 
 function ImageField({ def, value, onChange, error, folder }: { def: FieldDef; value: string; onChange: (v: string) => void; error?: string; folder: string }) {
+  const t = useT();
   const [progress, setProgress] = useState<number | null>(null);
   const [problem, setProblem] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -156,10 +151,10 @@ function ImageField({ def, value, onChange, error, folder }: { def: FieldDef; va
     setProblem("");
     setProgress(0);
     try {
-      const up = await uploadFile(file, folder, { plan: def.key === "masterPlanUrl", onProgress: setProgress, handleUploadUrl: "/portal/upload" });
+      const up = await uploadFile(t, file, folder, { plan: def.key === "masterPlanUrl", onProgress: setProgress, handleUploadUrl: "/portal/upload" });
       onChange(up.url);
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : "تعذّر الرفع");
+      setProblem(e instanceof Error ? e.message : t("Couldn't upload", "تعذّر الرفع"));
     } finally {
       setProgress(null);
       if (input.current) input.current.value = "";
@@ -174,16 +169,16 @@ function ImageField({ def, value, onChange, error, folder }: { def: FieldDef; va
           <img src={value} alt="" className="h-20 w-28 rounded-lg border border-line object-cover" />
         )}
         <button type="button" className="admin-btn-ghost" disabled={progress !== null} onClick={() => input.current?.click()}>
-          {progress !== null ? `${Math.round(progress)}%` : value ? "تغيير الصورة" : "رفع صورة"}
+          {progress !== null ? `${Math.round(progress)}%` : value ? t("Change the image", "تغيير الصورة") : t("Upload an image", "رفع صورة")}
         </button>
         {value && (
-          <button type="button" className="text-xs text-red-700 dark:text-red-300" onClick={() => onChange("")}>
-            إزالة
+          <button type="button" className="text-xs text-danger" onClick={() => onChange("")}>
+            {t("Remove", "إزالة")}
           </button>
         )}
         <input ref={input} type="file" accept={IMAGE_TYPES.join(",")} hidden onChange={(e) => pick(e.target.files?.[0])} />
       </div>
-      {(problem || error) && <span className="text-xs text-red-700 dark:text-red-300">{problem || error}</span>}
+      {(problem || error) && <span className="text-xs text-danger">{problem || error}</span>}
     </div>
   );
 }
@@ -198,7 +193,7 @@ function Section({ title, children, note, error }: { title: string; children: Re
       <div className="flex flex-col gap-1">
         <h2 className="font-display text-xl">{title}</h2>
         {note && <p className="text-sm text-muted">{note}</p>}
-        {error && <p className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+        {error && <p className="text-sm text-danger">{error}</p>}
       </div>
       {children}
     </section>
@@ -209,6 +204,7 @@ function Section({ title, children, note, error }: { title: string; children: Re
 
 /** A collapsible row that stays as the developer left it while they type; it opens itself on errors. */
 function RowItem({ title, startOpen, hasError, children }: { title: string; startOpen: boolean; hasError: boolean; children: ReactNode }) {
+  const t = useT();
   const [open, setOpen] = useState(startOpen || hasError);
   const [shownError, setShownError] = useState(hasError);
   if (hasError !== shownError) {
@@ -219,7 +215,7 @@ function RowItem({ title, startOpen, hasError, children }: { title: string; star
     <details className={`admin-item ${hasError ? "border-red-600/60" : ""}`} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         <span className="font-medium">{title}</span>
-        <span className="text-xs text-link">{open ? "إخفاء ▴" : "تعديل ▾"}</span>
+        <span className="text-xs text-link">{open ? t("Hide ▴", "إخفاء ▴") : t("Edit ▾", "تعديل ▾")}</span>
       </summary>
       {children}
     </details>
@@ -247,6 +243,7 @@ function Rows({
   summary: (item: Fields) => string;
   folder: string;
 }) {
+  const t = useT();
   return (
     <div className="flex flex-col gap-3">
       {items.map((item, i) => (
@@ -265,10 +262,10 @@ function Rows({
           </Grid>
           <div className="mt-3 flex justify-end gap-2">
             <button type="button" className="admin-btn-ghost" onClick={() => onChange([...items.slice(0, i + 1), { ...item, code: "", liveId: "" }, ...items.slice(i + 1)])}>
-              نسخ
+              {t("Copy", "نسخ")}
             </button>
             <button type="button" className="admin-btn-danger" onClick={() => onChange(items.filter((_, j) => j !== i))}>
-              حذف
+              {t("Delete", "حذف")}
             </button>
           </div>
         </RowItem>
@@ -285,6 +282,7 @@ function Rows({
 // ─── Photos and files ───────────────────────────────────────────────────
 
 function MediaSection({ items, onChange, errors, folder, types }: { items: MediaItem[]; onChange: (m: MediaItem[]) => void; errors: DraftErrors; folder: string; /** The draft's unit types, by code. */ types: string[] }) {
+  const t = useT();
   const [type, setType] = useState("");
   const [kind, setKind] = useState("IMAGE");
   const [group, setGroup] = useState("EXTERIOR");
@@ -298,15 +296,15 @@ function MediaSection({ items, onChange, errors, folder, types }: { items: Media
     const files = Array.from(list ?? []).slice(0, LIMITS.media - items.length);
     if (!files.length) return;
     setBusy(true);
-    setRows(files.map((f) => ({ name: f.name, pct: 0, error: checkFile(f) ?? undefined })));
+    setRows(files.map((f) => ({ name: f.name, pct: 0, error: checkFile(f, t) ?? undefined })));
     const added: MediaItem[] = [];
     let next = 0;
     const worker = async () => {
       while (next < files.length) {
         const i = next++;
-        if (checkFile(files[i])) continue;
+        if (checkFile(files[i], t)) continue;
         try {
-          const up = await uploadFile(files[i], folder, {
+          const up = await uploadFile(t, files[i], folder, {
             plan: kind === "MASTER_PLAN",
             handleUploadUrl: "/portal/upload",
             onProgress: (pct) => setRows((r) => r.map((x, j) => (j === i ? { ...x, pct } : x))),
@@ -314,7 +312,7 @@ function MediaSection({ items, onChange, errors, folder, types }: { items: Media
           added.push({ kind, group: kind === "IMAGE" ? group : "", url: up.url, captionAr: "", captionEn: "", typologyCode: isTypePlan(kind) && types.includes(type) ? type : "", width: up.width, height: up.height });
           setRows((r) => r.map((x, j) => (j === i ? { ...x, pct: 100 } : x)));
         } catch (e) {
-          setRows((r) => r.map((x, j) => (j === i ? { ...x, error: e instanceof Error ? e.message : "تعذّر الرفع" } : x)));
+          setRows((r) => r.map((x, j) => (j === i ? { ...x, error: e instanceof Error ? e.message : t("Couldn't upload", "تعذّر الرفع") } : x)));
         }
       }
     };
@@ -331,9 +329,9 @@ function MediaSection({ items, onChange, errors, folder, types }: { items: Media
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-dashed border-brand/50 bg-brand/5 p-4 text-sm">
         <label className="flex flex-col gap-1.5">
-          <span className="font-medium">النوع</span>
+          <span className="font-medium">{t("Type", "النوع")}</span>
           <select className="admin-input" value={kind} onChange={(e) => setKind(e.target.value)} disabled={busy}>
-            {PORTAL_MEDIA_KINDS.map((k) => (
+            {portalMediaKinds(t).map((k) => (
               <option key={k.value} value={k.value}>
                 {k.label}
               </option>
@@ -342,9 +340,9 @@ function MediaSection({ items, onChange, errors, folder, types }: { items: Media
         </label>
         {kind === "IMAGE" && (
           <label className="flex flex-col gap-1.5">
-            <span className="font-medium">التبويب</span>
+            <span className="font-medium">{t("Tab", "التبويب")}</span>
             <select className="admin-input" value={group} onChange={(e) => setGroup(e.target.value)} disabled={busy}>
-              {PORTAL_PHOTO_GROUPS.map((g) => (
+              {portalPhotoGroups(t).map((g) => (
                 <option key={g.value} value={g.value}>
                   {g.label}
                 </option>
@@ -354,9 +352,9 @@ function MediaSection({ items, onChange, errors, folder, types }: { items: Media
         )}
         {isTypePlan(kind) && types.length > 0 && (
           <label className="flex flex-col gap-1.5">
-            <span className="font-medium">النموذج</span>
+            <span className="font-medium">{t("Model", "النموذج")}</span>
             <select className="admin-input" value={types.includes(type) ? type : ""} onChange={(e) => setType(e.target.value)} disabled={busy}>
-              <option value="">للمشروع كله</option>
+              <option value="">{t("Whole project", "للمشروع كله")}</option>
               {types.map((code) => (
                 <option key={code} value={code}>
                   {code}
@@ -366,10 +364,10 @@ function MediaSection({ items, onChange, errors, folder, types }: { items: Media
           </label>
         )}
         <button type="button" className="admin-btn" disabled={busy || items.length >= LIMITS.media} onClick={() => input.current?.click()}>
-          {busy ? "جارٍ الرفع…" : "اختر الملفات"}
+          {busy ? t("Uploading…", "جارٍ الرفع…") : t("Choose files", "اختر الملفات")}
         </button>
         <input ref={input} type="file" multiple accept={accept} hidden onChange={(e) => pick(e.target.files)} />
-        <span className="basis-full text-xs text-muted">تقدر تختار صور كتير مرة واحدة. الصور بتتصغّر تلقائيًا قبل الرفع.</span>
+        <span className="basis-full text-xs text-muted">{t("You can pick many photos at once. Photos are shrunk automatically before upload.", "تقدر تختار صور كتير مرة واحدة. الصور بتتصغّر تلقائيًا قبل الرفع.")}</span>
         {rows.length > 0 && (
           <ul className="basis-full text-xs">
             {rows.map((r, i) => (
@@ -377,7 +375,7 @@ function MediaSection({ items, onChange, errors, folder, types }: { items: Media
                 <span className="min-w-0 flex-1 truncate" dir="ltr">
                   {r.name}
                 </span>
-                <span className={r.error ? "text-red-700 dark:text-red-300" : "text-muted"}>{r.error ?? (r.pct >= 100 ? "✓" : `${Math.round(r.pct)}%`)}</span>
+                <span className={r.error ? "text-danger" : "text-muted"}>{r.error ?? (r.pct >= 100 ? "✓" : `${Math.round(r.pct)}%`)}</span>
               </li>
             ))}
           </ul>
@@ -393,32 +391,32 @@ function MediaSection({ items, onChange, errors, folder, types }: { items: Media
                 <img src={m.url} alt="" className="aspect-[4/3] w-full rounded-lg object-cover" loading="lazy" />
               ) : (
                 <a href={m.url} target="_blank" rel="noreferrer" className="flex aspect-[4/3] items-center justify-center rounded-lg bg-divider text-muted">
-                  {m.kind === "BROCHURE" ? "PDF ↗" : "ملف ↗"}
+                  {m.kind === "BROCHURE" ? "PDF ↗" : t("File ↗", "ملف ↗")}
                 </a>
               )}
               <div className="flex gap-2">
                 <select className="admin-input" value={m.kind} onChange={(e) => update(i, { kind: e.target.value, group: e.target.value === "IMAGE" ? m.group || "EXTERIOR" : "" })}>
-                  {PORTAL_MEDIA_KINDS.map((k) => (
+                  {portalMediaKinds(t).map((k) => (
                     <option key={k.value} value={k.value}>
                       {k.label}
                     </option>
                   ))}
                 </select>
                 {isTypePlan(m.kind) && (
-                  <select className="admin-input" aria-label="النموذج" value={typeValue(m, types)} onChange={(e) => update(i, { typologyCode: e.target.value })}>
-                    <option value="">للمشروع كله</option>
+                  <select className="admin-input" aria-label={t("Model", "النموذج")} value={typeValue(m, types)} onChange={(e) => update(i, { typologyCode: e.target.value })}>
+                    <option value="">{t("Whole project", "للمشروع كله")}</option>
                     {types.map((code) => (
                       <option key={code} value={code}>
-                        نموذج {code}
+                        {t("Model", "نموذج")} {code}
                       </option>
                     ))}
                     {/* A code no type has any more stays selected, so the error on the file makes sense. */}
-                    {typeValue(m, types) !== "" && !types.includes(typeValue(m, types)) && <option value={typeValue(m, types)}>{typeValue(m, types)} (مش موجود)</option>}
+                    {typeValue(m, types) !== "" && !types.includes(typeValue(m, types)) && <option value={typeValue(m, types)}>{typeValue(m, types)} {t("(not found)", "(مش موجود)")}</option>}
                   </select>
                 )}
                 {m.kind === "IMAGE" && (
                   <select className="admin-input" value={m.group} onChange={(e) => update(i, { group: e.target.value })}>
-                    {PORTAL_PHOTO_GROUPS.map((g) => (
+                    {portalPhotoGroups(t).map((g) => (
                       <option key={g.value} value={g.value}>
                         {g.label}
                       </option>
@@ -426,24 +424,24 @@ function MediaSection({ items, onChange, errors, folder, types }: { items: Media
                   </select>
                 )}
               </div>
-              <input className="admin-input" placeholder="تعليق (اختياري)" value={m.captionAr} onChange={(e) => update(i, { captionAr: e.target.value })} />
+              <input className="admin-input" placeholder={t("Caption (optional)", "تعليق (اختياري)")} value={m.captionAr} onChange={(e) => update(i, { captionAr: e.target.value })} />
               <div className="flex justify-between gap-2">
                 <span className="flex gap-1">
-                  <button type="button" className="admin-btn-ghost px-2" disabled={i === 0} aria-label="قبل" onClick={() => onChange(move(items, i, i - 1))}>
+                  <button type="button" className="admin-btn-ghost px-2" disabled={i === 0} aria-label={t("Move earlier", "قبل")} onClick={() => onChange(move(items, i, i - 1))}>
                     →
                   </button>
-                  <button type="button" className="admin-btn-ghost px-2" disabled={i === items.length - 1} aria-label="بعد" onClick={() => onChange(move(items, i, i + 1))}>
+                  <button type="button" className="admin-btn-ghost px-2" disabled={i === items.length - 1} aria-label={t("Move later", "بعد")} onClick={() => onChange(move(items, i, i + 1))}>
                     ←
                   </button>
                 </span>
                 <button type="button" className="admin-btn-danger" onClick={() => onChange(items.filter((_, j) => j !== i))}>
-                  حذف
+                  {t("Delete", "حذف")}
                 </button>
               </div>
               {Object.entries(errors)
                 .filter(([k]) => k.startsWith(`media.${i}.`))
                 .map(([k, msg]) => (
-                  <span key={k} className="text-xs text-red-700 dark:text-red-300">
+                  <span key={k} className="text-xs text-danger">
                     {msg}
                   </span>
                 ))}
@@ -458,7 +456,7 @@ function MediaSection({ items, onChange, errors, folder, types }: { items: Media
 /** A file's unit type as the list offers it (codes match whatever their case). */
 function typeValue(m: MediaItem, types: string[]): string {
   const code = m.typologyCode?.trim() ?? "";
-  return types.find((t) => t.toLowerCase() === code.toLowerCase()) ?? code;
+  return types.find((ty) => ty.toLowerCase() === code.toLowerCase()) ?? code;
 }
 
 function move<T>(list: T[], from: number, to: number) {
@@ -500,18 +498,19 @@ function useSaver(id: string) {
 }
 
 function SaveBar({ pending, message, onSave, errorCount }: { pending: boolean; message: { ok: boolean; text: string } | null; onSave: (send: boolean) => void; errorCount: number }) {
+  const t = useT();
   return (
     <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-lg backdrop-blur">
       <button type="button" className="admin-btn-ghost" disabled={pending} onClick={() => onSave(false)}>
-        حفظ مسودة
+        {t("Save draft", "حفظ مسودة")}
       </button>
       <button type="button" className="admin-btn" disabled={pending} onClick={() => onSave(true)}>
-        {pending ? "جارٍ الحفظ…" : "إرسال للمراجعة"}
+        {pending ? t("Saving…", "جارٍ الحفظ…") : t("Send for review", "إرسال للمراجعة")}
       </button>
       {message && (
-        <p role="status" className={`text-sm ${message.ok ? "text-brand" : "text-red-700 dark:text-red-300"}`}>
+        <p role="status" className={`text-sm ${message.ok ? "admin-ok" : "text-danger"}`}>
           {message.text}
-          {!message.ok && errorCount > 0 && " الحقول اللي محتاجة تتصلّح متعلّم عليها بالأحمر."}
+          {!message.ok && errorCount > 0 && t(" The fields that need fixing are marked in red.", " الحقول اللي محتاجة تتصلّح متعلّم عليها بالأحمر.")}
         </p>
       )}
     </div>
@@ -523,10 +522,11 @@ function SaveBar({ pending, message, onSave, errorCount }: { pending: boolean; m
 const label = (defs: FieldDef[], key: string, value: string | string[] | undefined) =>
   defs.find((d) => d.key === key)?.choices?.find((c) => c.value === value)?.label ?? "";
 /** A typed price in the draft's currency, as the admin shows it. */
-const price = (v: string | string[] | undefined, currency: string | string[] | undefined) =>
-  typeof v === "string" && v ? moneyAr(Number(v.replace(/[,\s]/g, "")), isCurrency(currency) ? currency : "EGP") : "";
+const price = (v: string | string[] | undefined, currency: string | string[] | undefined, locale: Locale) =>
+  typeof v === "string" && v ? moneyUi(Number(v.replace(/[,\s]/g, "")), isCurrency(currency) ? currency : "EGP", locale) : "";
 
 export function ProjectEditor({ id, initial, areas, folder }: { id: string; initial: ProjectDraft; areas: Option[]; folder: string }) {
+  const t = useT();
   const [draft, setDraft] = useState(initial);
   const saver = useSaver(id);
   const set = (patch: Partial<ProjectDraft>) => {
@@ -537,7 +537,7 @@ export function ProjectEditor({ id, initial, areas, folder }: { id: string; init
 
   return (
     <div className="flex flex-col gap-6">
-      {PROJECT_FIELDS.map((section) => (
+      {projectFields(t).map((section) => (
         <Section key={section.title} title={section.title}>
           <Grid>
             {section.fields.map((d) => (
@@ -555,59 +555,59 @@ export function ProjectEditor({ id, initial, areas, folder }: { id: string; init
         </Section>
       ))}
 
-      <Section title={`نماذج الوحدات (${draft.typologies.length})`} note="كل نموذج بمساحته وسعره. لازم نموذج واحد على الأقل بسعر." error={e.typologies}>
+      <Section title={t(`Unit models (${draft.typologies.length})`, `نماذج الوحدات (${draft.typologies.length})`)} note={t("Each model with its area and price. At least one model with a price is required.", "كل نموذج بمساحته وسعره. لازم نموذج واحد على الأقل بسعر.")} error={e.typologies}>
         <Rows
           name="typologies"
           items={draft.typologies}
-          defs={TYPOLOGY_FIELDS}
+          defs={typologyFields(t)}
           errors={e}
           max={LIMITS.typologies}
-          addLabel="+ إضافة نموذج"
+          addLabel={t("+ Add a model", "+ إضافة نموذج")}
           folder={folder}
           onChange={(typologies) => set({ typologies, media: followRenamedCodes(draft.media, draft.typologies, typologies) })}
-          summary={(t) => [t.code, label(TYPOLOGY_FIELDS, "subType", t.subType), t.buaM2 && `${t.buaM2} م²`, price(t.priceFrom, draft.project.currency)].filter(Boolean).join(" · ")}
+          summary={(ty) => [ty.code, label(typologyFields(t), "subType", ty.subType), ty.buaM2 && t(`${ty.buaM2} m²`, `${ty.buaM2} م²`), price(ty.priceFrom, draft.project.currency, t.locale)].filter(Boolean).join(" · ")}
         />
       </Section>
 
-      <Section title={`أنظمة السداد (${draft.plans.length})`} note="اكتب كود النموذج لو النظام لنموذج معين، أو سيبه فاضي لكل النماذج.">
+      <Section title={t(`Payment plans (${draft.plans.length})`, `أنظمة السداد (${draft.plans.length})`)} note={t("Enter the model's code if the plan belongs to one model, or leave it empty for all models.", "اكتب كود النموذج لو النظام لنموذج معين، أو سيبه فاضي لكل النماذج.")}>
         <Rows
           name="plans"
           items={draft.plans}
-          defs={PLAN_FIELDS}
+          defs={planFields(t)}
           errors={e}
           max={LIMITS.plans}
-          addLabel="+ إضافة نظام سداد"
+          addLabel={t("+ Add a payment plan", "+ إضافة نظام سداد")}
           folder={folder}
           onChange={(plans) => set({ plans })}
           summary={(p) =>
-            [p.downPaymentPct && `${p.downPaymentPct}% مقدم`, p.years && (p.years === "0" ? "كاش" : `${p.years} سنين`), label(PLAN_FIELDS, "frequency", p.frequency), p.steps && "جدول مخصص", p.typologyCode && `(${p.typologyCode})`]
+            [p.downPaymentPct && t(`${p.downPaymentPct}% down payment`, `${p.downPaymentPct}% مقدم`), p.years && (p.years === "0" ? t("cash", "كاش") : t(`${p.years} years`, `${p.years} سنين`)), label(planFields(t), "frequency", p.frequency), p.steps && t("custom schedule", "جدول مخصص"), p.typologyCode && `(${p.typologyCode})`]
               .filter(Boolean)
               .join(" · ")
           }
         />
       </Section>
 
-      <Section title={`الصور والملفات (${draft.media.length})`} note="صور المشروع (خارجي، داخلي، الإنشاءات)، المساقط، الماستر بلان، والبروشور. المسقط اللي تربطه بنموذج بيظهر على وحدات النموذج ده وعروض أسعارها.">
+      <Section title={t(`Photos and files (${draft.media.length})`, `الصور والملفات (${draft.media.length})`)} note={t("Project photos (exterior, interior, construction), floor plans, the master plan and the brochure. A floor plan you link to a model shows on that model's units and their price offers.", "صور المشروع (خارجي، داخلي، الإنشاءات)، المساقط، الماستر بلان، والبروشور. المسقط اللي تربطه بنموذج بيظهر على وحدات النموذج ده وعروض أسعارها.")}>
         <MediaSection
           items={draft.media}
           errors={e}
           folder={folder}
-          types={[...new Set(draft.typologies.map((t) => String(t.code ?? "").trim()).filter(Boolean))]}
+          types={[...new Set(draft.typologies.map((ty) => String(ty.code ?? "").trim()).filter(Boolean))]}
           onChange={(media) => set({ media })}
         />
       </Section>
 
-      <Section title={`المسافات (${draft.distances.length})`} note="مثلًا: الطريق الدائري · 10 دقايق.">
+      <Section title={t(`Distances (${draft.distances.length})`, `المسافات (${draft.distances.length})`)} note={t("For example: Ring Road · 10 minutes.", "مثلًا: الطريق الدائري · 10 دقايق.")}>
         <Rows
           name="distances"
           items={draft.distances}
-          defs={DISTANCE_FIELDS}
+          defs={distanceFields(t)}
           errors={e}
           max={LIMITS.distances}
-          addLabel="+ إضافة مسافة"
+          addLabel={t("+ Add a distance", "+ إضافة مسافة")}
           folder={folder}
           onChange={(distances) => set({ distances })}
-          summary={(d) => [d.placeAr, d.minutes && `${d.minutes} دقيقة`].filter(Boolean).join(" · ")}
+          summary={(d) => [d.placeAr, d.minutes && t(`${d.minutes} min`, `${d.minutes} دقيقة`)].filter(Boolean).join(" · ")}
         />
       </Section>
 
@@ -617,11 +617,12 @@ export function ProjectEditor({ id, initial, areas, folder }: { id: string; init
 }
 
 export function ProfileEditor({ id, initial, folder }: { id: string; initial: ProfileDraft; folder: string }) {
+  const t = useT();
   const [draft, setDraft] = useState(initial);
   const saver = useSaver(id);
   return (
     <div className="flex flex-col gap-6">
-      {PROFILE_FIELDS.map((section) => (
+      {profileFields(t).map((section) => (
         <Section key={section.title} title={section.title}>
           <Grid>
             {section.fields.map((d) => (

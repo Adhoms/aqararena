@@ -62,17 +62,25 @@ export function formatCountAr(n: number) {
 }
 
 /** An Arabic noun's forms for counting: one, two (dual), and 3 to 10 (plural). */
-export type CountNoun = { one: string; two: string; few: string; /** "one" where nothing else says how many ("وحدة واحدة"). */ single?: string };
-export const HOURS_NOUN: CountNoun = { one: "ساعة", two: "ساعتين", few: "ساعات" };
-export const UNITS_NOUN: CountNoun = { one: "وحدة", two: "وحدتين", few: "وحدات", single: "وحدة واحدة" };
-export const HOLDS_NOUN: CountNoun = { one: "حجز", two: "حجزين", few: "حجوزات", single: "حجز واحد" };
-export const OFFERS_NOUN: CountNoun = { one: "عرض", two: "عرضين", few: "عروض", single: "عرض واحد" };
-export const DAYS_NOUN: CountNoun = { one: "يوم", two: "يومين", few: "أيام" };
-export const CLIENTS_NOUN: CountNoun = { one: "عميل", two: "عميلين", few: "عملاء", single: "عميل واحد" };
+export type CountNoun = {
+  one: string;
+  two: string;
+  few: string;
+  /** "one" where nothing else says how many ("وحدة واحدة"). */
+  single?: string;
+  /** The English noun, singular and plural. */
+  en: readonly [string, string];
+};
+export const HOURS_NOUN: CountNoun = { one: "ساعة", two: "ساعتين", few: "ساعات", en: ["hour", "hours"] };
+export const UNITS_NOUN: CountNoun = { one: "وحدة", two: "وحدتين", few: "وحدات", single: "وحدة واحدة", en: ["unit", "units"] };
+export const HOLDS_NOUN: CountNoun = { one: "حجز", two: "حجزين", few: "حجوزات", single: "حجز واحد", en: ["hold", "holds"] };
+export const OFFERS_NOUN: CountNoun = { one: "عرض", two: "عرضين", few: "عروض", single: "عرض واحد", en: ["offer", "offers"] };
+export const DAYS_NOUN: CountNoun = { one: "يوم", two: "يومين", few: "أيام", en: ["day", "days"] };
+export const CLIENTS_NOUN: CountNoun = { one: "عميل", two: "عميلين", few: "عملاء", single: "عميل واحد", en: ["client", "clients"] };
 /** A sale on the team page: a hold confirmed (CONVERTED). */
-export const SALES_NOUN: CountNoun = { one: "بيعة", two: "بيعتين", few: "بيعات", single: "بيعة واحدة" };
-export const FOLLOW_UPS_NOUN: CountNoun = { one: "متابعة", two: "متابعتين", few: "متابعات" };
-export const NOTICES_NOUN: CountNoun = { one: "تنبيه", two: "تنبيهين", few: "تنبيهات" };
+export const SALES_NOUN: CountNoun = { one: "بيعة", two: "بيعتين", few: "بيعات", single: "بيعة واحدة", en: ["sale", "sales"] };
+export const FOLLOW_UPS_NOUN: CountNoun = { one: "متابعة", two: "متابعتين", few: "متابعات", en: ["follow-up", "follow-ups"] };
+export const NOTICES_NOUN: CountNoun = { one: "تنبيه", two: "تنبيهين", few: "تنبيهات", en: ["notice", "notices"] };
 
 /**
  * A number with its noun, by the Arabic rule: 1 alone ("ساعة"), 2 as the dual ("ساعتين"), 3 to 10
@@ -88,6 +96,46 @@ export function countAr(n: number, noun: CountNoun) {
 
 /** countAr where the count is the point of the line, so one says so: "عميل واحد", not "عميل". */
 export const countOneAr = (n: number, noun: CountNoun) => (n === 1 ? (noun.single ?? noun.one) : countAr(n, noun));
+
+// The same for the screens that follow the reader's language (admin, portal, Sales): `locale` is the
+// reader's, and the Arabic forms above stay for what is always Arabic (emails, a client's pages).
+
+/** A count in Western digits for English and Arabic digits for Arabic: "123" / "١٢٣". */
+export const formatCountUi = (n: number, locale: Locale) => (locale === "ar" ? formatCountAr(n) : n.toLocaleString("en-US"));
+
+/** A number with its noun: "3 units", or by the Arabic rule "٣ وحدات". 0 and 1 follow the language ("0 units", "1 unit"). */
+export function countUi(n: number, noun: CountNoun, locale: Locale) {
+  if (locale === "ar") return countAr(n, noun);
+  return `${formatCountUi(n, locale)} ${noun.en[n === 1 ? 0 : 1]}`;
+}
+
+/** countUi where the count is the point of the line: "عميل واحد" / "1 client". */
+export const countOneUi = (n: number, noun: CountNoun, locale: Locale) => (locale === "ar" ? countOneAr(n, noun) : countUi(n, noun, locale));
+
+/** An amount: Arabic digits and "ج.م" in Arabic ("٤٬٨٥٠٬٠٠٠ ج.م"), "EGP 4,850,000" in English; dollars "$250,000" in both. */
+export function moneyUi(value: number, currency: Currency, locale: Locale) {
+  return locale === "ar" ? moneyAr(value, currency) : formatMoney(value, "en", currency);
+}
+
+/** The currency's sign or name beside a figure the screen writes itself: "ج.م" / "EGP", "$". */
+export const currencySignUi = (currency: Currency, locale: Locale) => (locale === "ar" ? currencyAr(currency) : currency === "USD" ? "$" : "EGP");
+
+/** A date on Cairo's calendar, in the reader's language. */
+export function formatDateUi(date: Date, locale: Locale, month: "short" | "long" = "short") {
+  return date.toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month, year: "numeric", timeZone: "Africa/Cairo" });
+}
+
+/** A day and time on Cairo's clock, in the reader's language. */
+export function formatDateTimeUi(date: Date, locale: Locale) {
+  return date.toLocaleString(locale === "ar" ? "ar-EG" : "en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "Africa/Cairo",
+  });
+}
 
 /** A date for the Arabic admin, portal and Sales screens, on Cairo's calendar (servers run on UTC). */
 export function formatDateAr(date: Date, month: "short" | "long" = "short") {

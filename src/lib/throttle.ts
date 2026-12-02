@@ -1,3 +1,4 @@
+import { AR, type T } from "@/i18n/ui";
 import "server-only";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
@@ -58,7 +59,7 @@ export async function clearFailures(keys: string[]) {
   await db.authThrottle.deleteMany({ where: { key: { in: keys } } });
 }
 
-export const lockedMessage = (minutes: number) => `محاولات كتير غلط. جرّب تاني بعد ${minutes} دقيقة.`;
+export const lockedMessage = (minutes: number, t: T = AR) => t(`Too many wrong attempts. Try again in ${minutes} minutes.`, `محاولات كتير غلط. جرّب تاني بعد ${minutes} دقيقة.`);
 
 /**
  * Counts one more use of `key` in a window of `minutes`, and says whether it is still within `max`

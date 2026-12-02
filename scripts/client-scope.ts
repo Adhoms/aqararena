@@ -17,12 +17,12 @@ import type { Prisma } from "../src/generated/prisma/client";
 import { db } from "../src/lib/db";
 import { logActivity } from "../src/lib/sales/activity-log";
 import { plansForType } from "../src/lib/sales/budget";
-import { deleteClient, ERASED_MESSAGE } from "../src/lib/sales/client-erasure";
-import { CLIENT_GONE } from "../src/lib/sales/client-lock";
+import { deleteClient, erasedMessage } from "../src/lib/sales/client-erasure";
+import { clientGone } from "../src/lib/sales/client-lock";
 import { addClientNote, createClient, dueFollowUps, exportClients, listClients, loadClient, transferClient, updateClient, updateClientStatus } from "../src/lib/sales/client-service";
 import { DELETED_CLIENT_NAME, detailsText, phoneKey, statusText, type ClientActor, type ClientStageValue } from "../src/lib/sales/clients";
 import { comparisonRows, createComparison, loadComparison } from "../src/lib/sales/comparison-service";
-import { cancelHold, createHold, releaseExpired, releaseHoldsOfAccount, SALES_OFF, TX_OPTIONS } from "../src/lib/sales/hold-service";
+import { cancelHold, createHold, releaseExpired, releaseHoldsOfAccount, salesOff, TX_OPTIONS } from "../src/lib/sales/hold-service";
 import { salesPlans } from "../src/lib/sales/inventory";
 import { approveOffer, cancelOffer, createOffer, loadOffer, pendingApprovals, recordShare } from "../src/lib/sales/offer-service";
 import { newOfferToken } from "../src/lib/sales/offer-token";
@@ -32,7 +32,7 @@ import { setSalesEnabled } from "../src/lib/sales/sales-switch";
 import { companyActivity, teamActivity } from "../src/lib/sales/team-service";
 
 const HOUR = 3_600_000;
-const GONE = { ok: false, message: CLIENT_GONE };
+const GONE = { ok: false, message: clientGone() };
 
 /** Only a database on this machine: the host in the address, and no `host` option that would replace it. */
 function refuseRemote() {
@@ -84,7 +84,7 @@ async function main() {
     assert.equal(await db.unitHold.count({ where: { unitId: u1, status: "ACTIVE" } }), 0, "the hold ended with the switch");
     assert.equal(await version(agent1), before + 1, "signed out everywhere");
     assert.equal(await version(leadY), beforeY, "another company's team stays signed in");
-    assert.deepEqual(await createHold({ account: agent1, unitId: u1, clientNote: null }), { ok: false, message: SALES_OFF });
+    assert.deepEqual(await createHold({ account: agent1, unitId: u1, clientNote: null }), { ok: false, message: salesOff() });
     const planOff = await db.paymentPlan.findFirst({ where: { project: { typologies: { some: { units: { some: { id: u1 } } } } } }, select: { id: true } });
     assert.ok(planOff, "the unit's project needs a payment plan");
     const offOffer = await createOffer(agent1, { unitId: u1, planId: planOff.id, client: { new: { name: tag, phone: null, phoneKey: null, email: null } }, discountPct: 0, language: "ar", validityDays: 7 });
@@ -329,8 +329,8 @@ async function main() {
     assert.deepEqual(await readOffer(tryOut), tryOutBefore, "a salesperson's address matches nothing");
 
     // A lead deletes it: a real erasure (decision 1, revised).
-    assert.deepEqual(await deleteClient(lead, c1), { ok: true, message: ERASED_MESSAGE });
-    assert.match(ERASED_MESSAGE, /مش بيتمسح: اسم مكتوب كملاحظة على حجز مش مربوط بملفه، وعرض قديم من غير رقمه أو إيميله/, "it says what stays");
+    assert.deepEqual(await deleteClient(lead, c1), { ok: true, message: erasedMessage() });
+    assert.match(erasedMessage(), /مش بيتمسح: اسم مكتوب كملاحظة على حجز مش مربوط بملفه، وعرض قديم من غير رقمه أو إيميله/, "it says what stays");
     assert.equal(await db.client.count({ where: { id: c1 } }), 0);
     assert.equal(await db.clientActivity.count({ where: { clientId: c1 } }), 0);
     for (const id of [offer.id, byPhone, byEmail]) {

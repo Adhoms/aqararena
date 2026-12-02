@@ -22,7 +22,7 @@ async function soonHolds(me: ScopeActor, now: Date) {
   const holds = await db.unitHold.findMany({
     where: { AND: [salesHoldWhere(me.developerId, now), { salesAccountId: me.id, expiresAt: { lte: new Date(now.getTime() + SOON_MS) }, unit: salesUnitWhere(me.developerId) }] },
     orderBy: { expiresAt: "asc" },
-    select: { id: true, unitId: true, createdAt: true, expiresAt: true, unit: { select: { building: true, unitNumber: true, typology: { select: { project: { select: { nameAr: true } } } } } } },
+    select: { id: true, unitId: true, createdAt: true, expiresAt: true, unit: { select: { building: true, unitNumber: true, typology: { select: { project: { select: { nameAr: true, nameEn: true } } } } } } },
   });
   return holds.filter((h) => isSoonHold(h, now));
 }

@@ -1,3 +1,4 @@
+import { AR, type T } from "@/i18n/ui";
 import { emailProblem } from "@/lib/email-typo";
 import type { FormReader } from "@/lib/admin/form";
 
@@ -24,7 +25,7 @@ export function normalizePhone(input: string): string {
 export const isDialable = (n: string) => /^\+?[\d\s-]+$/.test(n) && n.replace(/\D/g, "").length >= 8 && n.replace(/\D/g, "").length <= 15;
 
 /** Normalises a phone field, records `message` on `name` when it is not dialable, and returns the normalised value. */
-function readPhone(f: FormReader, name: "phone" | "whatsapp", raw: string | null, message: string): string | null {
+function readPhone(f: FormReader, name: "phone" | "whatsapp", raw: string | null, message: string): string | null { // message: already in the reader's language
   if (raw === null) return null;
   const n = normalizePhone(raw);
   if (!isDialable(n)) f.errors[name] ??= message;
@@ -33,10 +34,10 @@ function readPhone(f: FormReader, name: "phone" | "whatsapp", raw: string | null
 
 /** Name, phones and email of a salesperson. Used by the portal's sales team page and the salesperson's own profile. */
 export function readSalesPerson(f: FormReader) {
-  const phone = readPhone(f, "phone", f.text("phone", { required: true, max: 40 }), "اكتب رقم موبايل كامل");
-  const whatsapp = readPhone(f, "whatsapp", f.text("whatsapp", { max: 40 }), "اكتب رقم واتساب كامل");
+  const phone = readPhone(f, "phone", f.text("phone", { required: true, max: 40 }), f.t("Enter a full mobile number", "اكتب رقم موبايل كامل"));
+  const whatsapp = readPhone(f, "whatsapp", f.text("whatsapp", { max: 40 }), f.t("Enter a full WhatsApp number", "اكتب رقم واتساب كامل"));
   const email = f.text("email", { max: 200 });
-  const wrong = email && emailProblem(email, /^\S+@\S+\.\S+$/);
+  const wrong = email && emailProblem(email, /^\S+@\S+\.\S+$/, f.t);
   if (wrong) f.errors.email ??= wrong;
   return {
     nameAr: f.requiredText("nameAr", 100),
@@ -52,4 +53,7 @@ export function readSalesRole(f: FormReader): SalesRoleValue {
   return f.oneOf("role", SALES_ROLES, { required: true }) ?? "AGENT";
 }
 
-export const ROLE_LABELS: Record<SalesRoleValue, string> = { AGENT: "سيلز", LEAD: "قائد فريق" };
+export const ROLE_LABELS: Record<SalesRoleValue, string> = { AGENT: "سيلز", LEAD: "قائد فريق" }; // i18n-skip: Arabic for the offer; the screens use roleLabel
+
+/** A role in the reader's language (the Arabic table above is what the client's pages use). */
+export const roleLabel = (role: SalesRoleValue, t: T = AR) => (role === "LEAD" ? t("Team lead", "قائد فريق") : t("Salesperson", "سيلز"));

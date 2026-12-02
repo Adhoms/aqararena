@@ -22,6 +22,8 @@
   --color-ink: #10231e;
   --color-body: #34463f;
   --color-muted: #586a63;
+  /* Errors and what must not be missed: readable text in both themes. */
+  --color-danger: #b42318;
 
   /* Buttons and green panels. */
   --color-brand: #1d4a42;
@@ -76,6 +78,7 @@
     --color-ink: #f1f3f1;
     --color-body: #c9d3d1;
     --color-muted: #9fb1af;
+    --color-danger: #fca5a5;
     --color-brand: #24605c;
     --color-brand-2: #2c716c;
     --color-brand-3: #357d78;
@@ -305,6 +308,7 @@
   --color-ink: #10231e;
   --color-body: #34463f;
   --color-muted: #586a63;
+  --color-danger: #b42318;
   --color-link: #8c5a0e;
   --color-brass: #8c5a0e;
   --color-brass-dark: #74490a;

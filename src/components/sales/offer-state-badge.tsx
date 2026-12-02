@@ -1,4 +1,5 @@
-import { OFFER_STATE_LABELS, type OfferState } from "@/lib/sales/offers";
+import { getT } from "@/i18n/server";
+import { offerStateLabel, type OfferState } from "@/lib/sales/offers";
 
 // The unit badges' shapes (state-badge.tsx): a filled pill for what can be sent, brass for what needs a
 // look, a ring for what is over. A ring, not a border, so every badge is the same height.
@@ -11,11 +12,12 @@ const STYLE: Record<OfferState, string> = {
   CANCELLED: "text-muted ring-1 ring-inset ring-line-strong",
 };
 
-/** An offer's state now: ساري, مستني موافقة, السعر اتغيّر, انتهت صلاحيته, الوحدة اتباعت أو اتحجزت or اتلغى. */
-export function OfferStateBadge({ state, className = "" }: { state: OfferState; className?: string }) {
+/** An offer's state now: valid, waiting for approval, price changed, expired, unit taken or cancelled. */
+export async function OfferStateBadge({ state, className = "" }: { state: OfferState; className?: string }) {
+  const t = await getT();
   return (
     <span className={`inline-flex shrink-0 items-center justify-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${STYLE[state]} ${className}`}>
-      {OFFER_STATE_LABELS[state]}
+      {offerStateLabel(state, t)}
     </span>
   );
 }

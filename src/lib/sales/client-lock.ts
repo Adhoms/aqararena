@@ -1,3 +1,4 @@
+import { AR, type T } from "@/i18n/ui";
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 
@@ -5,9 +6,9 @@ import { Prisma } from "@/generated/prisma/client";
 // client-service.ts imports hold-service.ts). Take it first, then read the client through its scope
 // (scope.ts salesClientWhere), so what the scope saw can't change before the transaction ends.
 
-export const CLIENT_GONE = "العميل ده مش موجود";
+export const clientGone = (t: T = AR) => t("This client doesn't exist", "العميل ده مش موجود");
 /** The client's row is locked by someone else's change right now. */
-export const CLIENT_BUSY = "العميل ده بيتعدّل دلوقتي، جرّب تاني بعد شوية";
+export const clientBusy = (t: T = AR) => t("This client is being edited right now, try again shortly", "العميل ده بيتعدّل دلوقتي، جرّب تاني بعد شوية");
 
 /** KEY SHARE to point at the client, NO KEY UPDATE to change its fields, UPDATE to hand it over or delete it. */
 export type ClientLock = "KEY SHARE" | "NO KEY UPDATE" | "UPDATE";

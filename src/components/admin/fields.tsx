@@ -11,7 +11,7 @@ function Wrap({ name, label, hint, className = "", children }: Common & { childr
       <span className="font-medium text-ink">{label}</span>
       {children}
       {hint && <span className="text-xs text-muted">{hint}</span>}
-      <span data-error-for={name} className="text-xs text-red-700 empty:hidden dark:text-red-300" />
+      <span data-error-for={name} className="text-xs text-danger empty:hidden" />
     </label>
   );
 }
@@ -128,7 +128,7 @@ export function CheckboxGroup({
           </label>
         ))}
       </div>
-      <span data-error-for={name} className="text-xs text-red-700 empty:hidden dark:text-red-300" />
+      <span data-error-for={name} className="text-xs text-danger empty:hidden" />
     </fieldset>
   );
 }

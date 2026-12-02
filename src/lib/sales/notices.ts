@@ -1,4 +1,6 @@
+import { AR, EN, type T } from "@/i18n/ui";
 import { isolate } from "@/lib/format";
+import { packText } from "./bilingual";
 import type { HoldReleaseReasonValue } from "./holds";
 import { holdOutcome } from "./labels";
 
@@ -7,14 +9,15 @@ import { holdOutcome } from "./labels";
 // erasing a client (client-erasure.ts) then has nothing to clean here but the line that links to its file.
 
 export type NoticeKindValue = "OFFER_PENDING" | "OFFER_APPROVED" | "OFFER_REJECTED" | "OFFER_CANCELLED" | "HOLD_ENDED" | "CLIENT_RECEIVED";
-export const NOTICE_LABELS: Record<NoticeKindValue, string> = {
-  OFFER_PENDING: "مستني موافقتك",
-  OFFER_APPROVED: "اتوافق",
-  OFFER_REJECTED: "اترفض",
-  OFFER_CANCELLED: "عرض اتلغى",
-  HOLD_ENDED: "حجز خلص",
-  CLIENT_RECEIVED: "عميل جديد ليك",
-};
+export const noticeLabel = (kind: NoticeKindValue, t: T = AR): string =>
+  ({
+    OFFER_PENDING: t("Waiting for your approval", "مستني موافقتك"),
+    OFFER_APPROVED: t("Approved", "اتوافق"),
+    OFFER_REJECTED: t("Rejected", "اترفض"),
+    OFFER_CANCELLED: t("Offer cancelled", "عرض اتلغى"),
+    HOLD_ENDED: t("Hold ended", "حجز خلص"),
+    CLIENT_RECEIVED: t("New client for you", "عميل جديد ليك"),
+  })[kind];
 
 type Subject = { unit: string; project: string };
 export type NoticeEvent =
@@ -25,25 +28,30 @@ export type NoticeEvent =
 
 /** The text column's size (SalesNotice.text). */
 export const NOTICE_TEXT_MAX = 500;
-const on = (s: Subject) => `${isolate(s.unit)} في ${isolate(s.project)}`;
+const on = (s: Subject, t: T) => `${isolate(s.unit)} ${t("in", "في")} ${isolate(s.project)}`;
 
-function line(e: NoticeEvent): string {
+function line(e: NoticeEvent, t: T): string {
   switch (e.kind) {
     case "OFFER_PENDING":
-      return `عرض ${isolate(e.by)} على ${on(e)} مستني موافقتك: خصم ${e.discountPct}%`;
+      return t(`${isolate(e.by)}'s offer on ${on(e, t)} is waiting for your approval: ${e.discountPct}% discount`, `عرض ${isolate(e.by)} على ${on(e, t)} مستني موافقتك: خصم ${e.discountPct}%`);
     case "OFFER_APPROVED":
-      return `${isolate(e.by)} وافق على عرضك على ${on(e)}، وتقدر تبعته دلوقتي`;
+      return t(`${isolate(e.by)} approved your offer on ${on(e, t)}, and you can send it now`, `${isolate(e.by)} وافق على عرضك على ${on(e, t)}، وتقدر تبعته دلوقتي`);
     case "OFFER_REJECTED":
-      return `${isolate(e.by)} رفض خصم عرضك على ${on(e)}`;
+      return t(`${isolate(e.by)} rejected the discount on your offer on ${on(e, t)}`, `${isolate(e.by)} رفض خصم عرضك على ${on(e, t)}`);
     case "OFFER_CANCELLED":
-      return `${isolate(e.by)} لغى عرضك على ${on(e)}`;
+      return t(`${isolate(e.by)} cancelled your offer on ${on(e, t)}`, `${isolate(e.by)} لغى عرضك على ${on(e, t)}`);
     case "HOLD_ENDED":
-      return e.by ? `${isolate(e.by)} لغى حجزك على ${on(e)}` : `حجزك على ${on(e)} ${holdOutcome({ status: "RELEASED", releaseReason: e.reason })}`;
+      return e.by
+        ? t(`${isolate(e.by)} cancelled your hold on ${on(e, t)}`, `${isolate(e.by)} لغى حجزك على ${on(e, t)}`)
+        : t(`Your hold on ${on(e, t)}: ${holdOutcome({ status: "RELEASED", releaseReason: e.reason }, t)}`, `حجزك على ${on(e, t)} ${holdOutcome({ status: "RELEASED", releaseReason: e.reason }, t)}`);
     case "CLIENT_RECEIVED":
-      return `${isolate(e.by)} نقلّك عميل`;
+      return t(`${isolate(e.by)} moved a client to you`, `${isolate(e.by)} نقلّك عميل`);
   }
 }
-export const noticeText = (e: NoticeEvent) => line(e).slice(0, NOTICE_TEXT_MAX);
+/** The text stored for a notice: both languages (see bilingual.ts). */
+export const noticeText = (e: NoticeEvent) => packText(line(e, AR), line(e, EN), NOTICE_TEXT_MAX);
+/** The notice in Arabic alone, for the emails. */
+export const noticeTextAr = (e: NoticeEvent) => line(e, AR).slice(0, NOTICE_TEXT_MAX);
 
 /** The page a notice opens. */
 export function noticeHref(kind: NoticeKindValue, refId: string | null): string {

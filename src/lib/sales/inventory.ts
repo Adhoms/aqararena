@@ -28,8 +28,9 @@ const todayCairo = () => new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "
 export type SalesProject = {
   id: string;
   nameAr: string;
+  nameEn: string | null;
   currency: Currency;
-  types: { id: string; code: string; nameAr: string | null; subType: SubType; bedrooms: number | null }[];
+  types: { id: string; code: string; nameAr: string | null; nameEn: string | null; subType: SubType; bedrooms: number | null }[];
   /** Units free to hold: AVAILABLE and without a live hold (the search shows held units as their own state). */
   available: number;
   total: number;
@@ -41,7 +42,7 @@ export async function salesProjects(developerId: string, now = new Date()): Prom
   const projects = await db.project.findMany({
     where: { typologies: { some: types } },
     orderBy: { nameAr: "asc" },
-    select: { id: true, nameAr: true, currency: true, typologies: { where: types, orderBy: { priceFrom: "asc" }, select: { id: true, code: true, nameAr: true, subType: true, bedrooms: true } } },
+    select: { id: true, nameAr: true, nameEn: true, currency: true, typologies: { where: types, orderBy: { priceFrom: "asc" }, select: { id: true, code: true, nameAr: true, nameEn: true, subType: true, bedrooms: true } } },
   });
   const typeIds = projects.flatMap((p) => p.typologies.map((t) => t.id));
   const [counts, held] = typeIds.length
@@ -67,7 +68,7 @@ export async function salesProjects(developerId: string, now = new Date()): Prom
     const t = totals.get(projectOf.get(h.typologyId)!);
     if (t) t.available -= h._count._all;
   }
-  return projects.map((p) => ({ id: p.id, nameAr: p.nameAr, currency: p.currency, types: p.typologies, ...(totals.get(p.id) ?? { available: 0, total: 0 }) }));
+  return projects.map((p) => ({ id: p.id, nameAr: p.nameAr, nameEn: p.nameEn, currency: p.currency, types: p.typologies, ...(totals.get(p.id) ?? { available: 0, total: 0 }) }));
 }
 
 /** Active plans that haven't passed their end date, by project, for the developer's published projects (all of them, or `projectIds`). */
@@ -107,8 +108,10 @@ export type SalesUnitRow = {
   id: string;
   label: string;
   projectName: string;
+  projectNameEn: string | null;
   typeCode: string;
   typeName: string | null;
+  typeNameEn: string | null;
   subType: SubType;
   bedrooms: number | null;
   floor: number | null;
@@ -119,7 +122,7 @@ export type SalesUnitRow = {
   /** The down payment or monthly installment that met the budget (null for a total-price budget or none). */
   figure: number | null;
   state: SalesState;
-  hold: { name: string; expiresAt: Date; mine: boolean } | null;
+  hold: { name: string; nameEn: string | null; expiresAt: Date; mine: boolean } | null;
 };
 
 /** The units matching a search, available first, then by price. `capped` when more units matched than one search looks at. */
@@ -178,8 +181,8 @@ export async function searchUnits(
       price: true,
       availability: true,
       typologyId: true,
-      typology: { select: { code: true, nameAr: true, subType: true, bedrooms: true, priceFrom: true, project: { select: { id: true, nameAr: true, currency: true } } } },
-      holds: { where: held, take: 1, select: { salesAccountId: true, expiresAt: true, salesAccount: { select: { nameAr: true } } } },
+      typology: { select: { code: true, nameAr: true, nameEn: true, subType: true, bedrooms: true, priceFrom: true, project: { select: { id: true, nameAr: true, nameEn: true, currency: true } } } },
+      holds: { where: held, take: 1, select: { salesAccountId: true, expiresAt: true, salesAccount: { select: { nameAr: true, nameEn: true } } } },
     },
   });
   const rows: SalesUnitRow[] = [];
@@ -199,8 +202,10 @@ export async function searchUnits(
       id: u.id,
       label: unitLabel(u),
       projectName: u.typology.project.nameAr,
+      projectNameEn: u.typology.project.nameEn,
       typeCode: u.typology.code,
       typeName: u.typology.nameAr,
+      typeNameEn: u.typology.nameEn,
       subType: u.typology.subType,
       bedrooms: u.typology.bedrooms,
       floor: u.floor,
@@ -209,7 +214,7 @@ export async function searchUnits(
       currency: u.typology.project.currency,
       figure,
       state,
-      hold: hold ? { name: hold.salesAccount.nameAr, expiresAt: hold.expiresAt, mine: hold.salesAccountId === me.id } : null,
+      hold: hold ? { name: hold.salesAccount.nameAr, nameEn: hold.salesAccount.nameEn, expiresAt: hold.expiresAt, mine: hold.salesAccountId === me.id } : null,
     });
   }
   rows.sort(
@@ -228,7 +233,7 @@ export async function searchUnits(
  * A live hold as the viewer sees it. `clientNote` is null unless the viewer holds it or is a team lead;
  * `client` also unless they may open the client's file.
  */
-export type UnitHoldView = { id: string; salesAccountId: string; holder: string; expiresAt: Date; clientNote: string | null; client: { id: string; name: string } | null };
+export type UnitHoldView = { id: string; salesAccountId: string; holder: string; holderEn: string | null; expiresAt: Date; clientNote: string | null; client: { id: string; name: string } | null };
 
 export type SalesUnitDetail = {
   id: string;
@@ -242,6 +247,7 @@ export type SalesUnitDetail = {
   type: {
     code: string;
     nameAr: string | null;
+    nameEn: string | null;
     subType: SubType;
     finishing: string;
     buaM2: number;
@@ -252,7 +258,7 @@ export type SalesUnitDetail = {
     bedrooms: number | null;
     bathrooms: number | null;
   };
-  project: { id: string; nameAr: string; slug: string; deliveryYear: number; holdHours: number; currency: Currency };
+  project: { id: string; nameAr: string; nameEn: string | null; slug: string; deliveryYear: number; holdHours: number; currency: Currency };
   /** The type's floor plans; without any, the project's that belong to no type. */
   floorPlans: { url: string; caption: string | null }[];
   floorPlansOfType: boolean;
@@ -283,11 +289,11 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
       price: true,
       availability: true,
       typologyId: true,
-      zone: { select: { xPct: true, yPct: true, widthPct: true, heightPct: true, nameAr: true } },
+      zone: { select: { xPct: true, yPct: true, widthPct: true, heightPct: true, nameAr: true, nameEn: true } },
       typology: {
         select: {
           code: true,
-          nameAr: true,
+          nameAr: true, nameEn: true,
           subType: true,
           finishing: true,
           buaM2: true,
@@ -302,7 +308,7 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
           project: {
             select: {
               id: true,
-              nameAr: true,
+              nameAr: true, nameEn: true,
               slug: true,
               deliveryDate: true,
               holdHours: true,
@@ -314,7 +320,7 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
           },
         },
       },
-      holds: { where: salesHoldWhere(developerId, now), take: 1, select: { id: true, salesAccountId: true, expiresAt: true, clientNote: true, client: { select: { id: true, name: true, ownerId: true, developerId: true } }, salesAccount: { select: { nameAr: true } } } },
+      holds: { where: salesHoldWhere(developerId, now), take: 1, select: { id: true, salesAccountId: true, expiresAt: true, clientNote: true, client: { select: { id: true, name: true, ownerId: true, developerId: true } }, salesAccount: { select: { nameAr: true, nameEn: true } } } },
     },
   });
   if (!unit) return null;
@@ -337,6 +343,7 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
     type: {
       code: t.code,
       nameAr: t.nameAr,
+      nameEn: t.nameEn,
       subType: t.subType,
       finishing: t.finishing,
       buaM2: Number(t.buaM2),
@@ -347,11 +354,11 @@ export async function loadSalesUnit(viewer: HoldActor, unitId: string, now = new
       bedrooms: t.bedrooms,
       bathrooms: t.bathrooms,
     },
-    project: { id: p.id, nameAr: p.nameAr, slug: p.slug, deliveryYear: p.deliveryDate.getUTCFullYear(), holdHours: effectiveHoldHours(p.holdHours, p.developer.holdHours), currency: p.currency },
+    project: { id: p.id, nameAr: p.nameAr, nameEn: p.nameEn, slug: p.slug, deliveryYear: p.deliveryDate.getUTCFullYear(), holdHours: effectiveHoldHours(p.holdHours, p.developer.holdHours), currency: p.currency },
     floorPlans: shownPlans.plans.map((m) => ({ url: m.url, caption: m.captionAr })),
     floorPlansOfType: shownPlans.ofType,
     masterPlan: p.masterPlanUrl ?? p.media.find((m) => m.kind === "MASTER_PLAN")?.url ?? null,
     zone: z ? { x: Number(z.xPct), y: Number(z.yPct), w: Number(z.widthPct), h: Number(z.heightPct), label: z.nameAr } : null,
-    hold: hold ? { id: hold.id, salesAccountId: hold.salesAccountId, holder: hold.salesAccount.nameAr, expiresAt: hold.expiresAt, clientNote: seesNote ? hold.clientNote : null, client } : null,
+    hold: hold ? { id: hold.id, salesAccountId: hold.salesAccountId, holder: hold.salesAccount.nameAr, holderEn: hold.salesAccount.nameEn, expiresAt: hold.expiresAt, clientNote: seesNote ? hold.clientNote : null, client } : null,
   };
 }

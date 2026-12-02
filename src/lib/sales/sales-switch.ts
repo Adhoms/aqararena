@@ -1,3 +1,4 @@
+import { AR, type T } from "@/i18n/ui";
 import "server-only";
 import { db } from "@/lib/db";
 import { freeYearEnd } from "./free-year";
@@ -10,11 +11,11 @@ import { limitLockWait, releaseHoldsOfCompany, TX_OPTIONS } from "./hold-service
 // there when it is turned on again, and the links clients already have (/o, /c) keep opening.
 
 export type SalesSwitchResult = { ok: boolean; message: string; released: number };
-const GONE: SalesSwitchResult = { ok: false, message: "الشركة دي مش موجودة", released: 0 };
-const BUSY: SalesSwitchResult = { ok: false, message: "فيه تعديل شغال على حجوزات الشركة دي. جرّب تاني بعد شوية", released: 0 };
+const gone = (t: T): SalesSwitchResult => ({ ok: false, message: t("This company doesn't exist", "الشركة دي مش موجودة"), released: 0 });
+const busy = (t: T): SalesSwitchResult => ({ ok: false, message: t("The company's holds are being changed right now. Try again shortly", "فيه تعديل شغال على حجوزات الشركة دي. جرّب تاني بعد شوية"), released: 0 });
 
 /** Turns Sales on or off for a company. Off also signs its team out everywhere and releases its live holds. */
-export async function setSalesEnabled(developerId: string, enabled: boolean, now = new Date()): Promise<SalesSwitchResult> {
+export async function setSalesEnabled(developerId: string, enabled: boolean, now = new Date(), t: T = AR): Promise<SalesSwitchResult> {
   for (let attempt = 1; ; attempt++) {
     try {
       const released = await db.$transaction(async (tx) => {
@@ -34,11 +35,11 @@ export async function setSalesEnabled(developerId: string, enabled: boolean, now
         await tx.salesAccount.updateMany({ where: { developerId }, data: { sessionVersion: { increment: 1 } } });
         return releaseHoldsOfCompany(tx, developerId, now);
       }, TX_OPTIONS);
-      if (released === null) return GONE;
-      return { ok: true, message: enabled ? "AqarArena Sales اتفعّل للشركة ✓" : "AqarArena Sales اتوقف للشركة ✓", released };
+      if (released === null) return gone(t);
+      return { ok: true, message: enabled ? t("AqarArena Sales turned on for the company ✓", "AqarArena Sales اتفعّل للشركة ✓") : t("AqarArena Sales turned off for the company ✓", "AqarArena Sales اتوقف للشركة ✓"), released };
     } catch (e) {
       if (attempt === 1 && isDeadlock(e)) continue;
-      if (isBusy(e)) return BUSY;
+      if (isBusy(e)) return busy(t);
       throw e;
     }
   }

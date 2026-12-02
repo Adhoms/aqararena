@@ -1,5 +1,6 @@
 import type { SalesState } from "@/lib/sales/holds";
-import { STATE_LABELS } from "@/lib/sales/labels";
+import { getT } from "@/i18n/server";
+import { stateLabel } from "@/lib/sales/labels";
 
 const STYLE: Record<SalesState, string> = {
   AVAILABLE: "bg-brand text-white",
@@ -9,11 +10,12 @@ const STYLE: Record<SalesState, string> = {
   SOLD: "text-muted ring-1 ring-inset ring-line-strong",
 };
 
-/** A unit's state as salespeople see it: متاحة, محجوزة مؤقتًا, محجوزة or مباعة. */
-export function StateBadge({ state, className = "" }: { state: SalesState; className?: string }) {
+/** A unit's state as salespeople see it: available, temporarily held, reserved or sold. */
+export async function StateBadge({ state, className = "" }: { state: SalesState; className?: string }) {
+  const t = await getT();
   return (
     <span className={`inline-flex shrink-0 items-center justify-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${STYLE[state]} ${className}`}>
-      {STATE_LABELS[state]}
+      {stateLabel(state, t)}
     </span>
   );
 }

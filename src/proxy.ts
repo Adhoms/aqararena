@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { defaultLocale, hasLocale, LOCALE_COOKIE } from "@/i18n/config";
+import { UI_DEFAULT_LOCALE } from "@/i18n/ui";
 import { SESSION_COOKIE } from "@/lib/admin/cookie";
 import { PORTAL_COOKIE, PORTAL_PUBLIC_PATHS } from "@/lib/portal/cookie";
 import { isComparisonToken, isOfferToken } from "@/lib/sales/offer-token";
@@ -54,7 +55,8 @@ export function proxy(request: NextRequest) {
   }
 
   const saved = request.cookies.get(LOCALE_COOKIE)?.value;
-  const locale = saved && hasLocale(saved) ? saved : defaultLocale;
+  // The developers' landing page is English until the visitor chooses Arabic, like the portal and Sales it leads to.
+  const locale = saved && hasLocale(saved) ? saved : pathname === "/dev" ? UI_DEFAULT_LOCALE : defaultLocale;
 
   const url = request.nextUrl.clone();
   url.pathname = `/${locale}${pathname === "/" ? "" : pathname}`;

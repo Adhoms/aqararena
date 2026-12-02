@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Money } from "@/components/sales/money";
 import { planLines, type ComparisonPlan, type ComparisonUnit } from "@/lib/sales/comparison";
+import { AR, type T } from "@/i18n/ui";
 import { floorLabel, subTypeSingular, viewLabel } from "@/lib/sales/labels";
 
 /** A unit as the table shows it: from a snapshot (without its id on the client's page), with its live availability there. */
@@ -8,10 +9,11 @@ export type TableUnit = Omit<ComparisonUnit, "id"> & { available?: boolean };
 
 /** Areas can have a fraction (112.5 م²); Western digits, as prices are written. */
 const area = new Intl.NumberFormat("ar-EG-u-nu-latn", { maximumFractionDigits: 1 });
-const m2 = (v: number | null) =>
+const areaEn = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const m2 = (v: number | null, t: T) =>
   v ? (
     <>
-      <bdi dir="ltr">{area.format(v)}</bdi> م²
+      <bdi dir="ltr">{(t.locale === "ar" ? area : areaEn).format(v)}</bdi> {t("m²", "م²")}
     </>
   ) : (
     "—"
@@ -22,14 +24,14 @@ const PINNED: CSSProperties = { background: "linear-gradient(var(--color-surface
 /** When the table is wider than its frame: the line that says to swipe it. Two units fit a 360 px phone. */
 const SWIPE: Record<number, string> = { 2: "@max-[17.5rem]:block", 3: "@max-[29.5rem]:block", 4: "@max-[38.5rem]:block" };
 
-function Plans({ plans, currency }: { plans: ComparisonPlan[]; currency: TableUnit["currency"] }) {
-  if (!plans.length) return <span className="text-muted">مفيش خطط سارية</span>;
+function Plans({ plans, currency, t }: { plans: ComparisonPlan[]; currency: TableUnit["currency"]; t: T }) {
+  if (!plans.length) return <span className="text-muted">{t("No valid plans", "مفيش خطط سارية")}</span>;
   return (
     <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
       {plans.map((p, i) => (
         <li key={i} className="flex flex-col gap-0.5">
           <bdi className="text-xs text-muted">{p.name}</bdi>
-          {planLines(p).map((l) => (
+          {planLines(p, t).map((l) => (
             <span key={l.label} className={l.quiet ? "text-xs text-muted" : ""}>
               {l.label}{" "}
               {l.value !== null && (
@@ -51,42 +53,42 @@ function Plans({ plans, currency }: { plans: ComparisonPlan[]; currency: TableUn
  * stay inside it too); the page itself never does. `top` adds rows before the figures (the compare page's
  * state and «شيل»).
  */
-export function ComparisonTable<U extends TableUnit>({ units, top = [] }: { units: U[]; top?: { label: string; cell: (unit: U) => ReactNode }[] }) {
+export function ComparisonTable<U extends TableUnit>({ units, top = [], t = AR }: { units: U[]; top?: { label: string; cell: (unit: U) => ReactNode }[]; /** The reader's language; the client's own page leaves it Arabic. */ t?: T }) {
   const rows: [string, (u: U) => ReactNode][] = [
-    ...top.map((t): [string, (u: U) => ReactNode] => [t.label, t.cell]),
-    ["المشروع", (u) => <bdi>{u.project}</bdi>],
+    ...top.map((x): [string, (u: U) => ReactNode] => [x.label, x.cell]),
+    [t("Project", "المشروع"), (u) => <bdi>{u.project}</bdi>],
     [
-      "النموذج",
+      t("Model", "النموذج"),
       (u) => (
         <>
-          <bdi dir="ltr">{u.typeCode}</bdi> · <bdi>{u.typeName ?? subTypeSingular(u.subType)}</bdi>
+          <bdi dir="ltr">{u.typeCode}</bdi> · <bdi>{u.typeName ?? subTypeSingular(u.subType, t)}</bdi>
         </>
       ),
     ],
-    ["الغرف", (u) => (u.bedrooms === null ? "—" : <bdi dir="ltr">{u.bedrooms}</bdi>)],
-    ["الدور", (u) => <bdi>{floorLabel(u.floor)}</bdi>],
-    ["المساحة", (u) => m2(u.buaM2)],
+    [t("Rooms", "الغرف"), (u) => (u.bedrooms === null ? "—" : <bdi dir="ltr">{u.bedrooms}</bdi>)],
+    [t("Floor", "الدور"), (u) => <bdi>{floorLabel(u.floor, t)}</bdi>],
+    [t("Area", "المساحة"), (u) => m2(u.buaM2, t)],
   ];
-  if (units.some((u) => u.gardenM2)) rows.push(["الحديقة", (u) => m2(u.gardenM2)]);
-  if (units.some((u) => u.roofM2)) rows.push(["الروف", (u) => m2(u.roofM2)]);
+  if (units.some((u) => u.gardenM2)) rows.push([t("Garden", "الحديقة"), (u) => m2(u.gardenM2, t)]);
+  if (units.some((u) => u.roofM2)) rows.push([t("Roof", "الروف"), (u) => m2(u.roofM2, t)]);
   rows.push(
-    ["الإطلالة", (u) => (u.view ? viewLabel(u.view) : "—")],
-    ["التسليم", (u) => <bdi dir="ltr">{u.deliveryYear}</bdi>],
+    [t("View", "الإطلالة"), (u) => (u.view ? viewLabel(u.view, t) : "—")],
+    [t("Delivery", "التسليم"), (u) => <bdi dir="ltr">{u.deliveryYear}</bdi>],
     [
-      "السعر",
+      t("Price", "السعر"),
       (u) => (
         <span className="font-display text-sm font-medium @sm:text-base">
           <Money value={u.price} currency={u.currency} />
         </span>
       ),
     ],
-    ["سعر المتر", (u) => (u.buaM2 > 0 ? <Money value={u.price / u.buaM2} currency={u.currency} /> : "—")],
-    ["خطط السداد", (u) => <Plans plans={u.plans} currency={u.currency} />],
+    [t("Price per m²", "سعر المتر"), (u) => (u.buaM2 > 0 ? <Money value={u.price / u.buaM2} currency={u.currency} /> : "—")],
+    [t("Payment plans", "خطط السداد"), (u) => <Plans plans={u.plans} currency={u.currency} t={t} />],
   );
   return (
     <div className="@container">
-      <p className={`m-0 mb-3 hidden text-xs text-muted ${SWIPE[units.length] ?? ""}`}>اسحب الجدول عشان تشوف باقي الوحدات</p>
-      <div role="region" aria-label="جدول المقارنة" tabIndex={0} className="relative overflow-x-auto rounded-xl">
+      <p className={`m-0 mb-3 hidden text-xs text-muted ${SWIPE[units.length] ?? ""}`}>{t("Swipe the table to see the other units", "اسحب الجدول عشان تشوف باقي الوحدات")}</p>
+      <div role="region" aria-label={t("Comparison table", "جدول المقارنة")} tabIndex={0} className="relative overflow-x-auto rounded-xl">
         <table className="w-full border-separate border-spacing-0 text-sm">
           <thead>
             <tr>
@@ -98,7 +100,7 @@ export function ComparisonTable<U extends TableUnit>({ units, top = [] }: { unit
                       {u.label}
                     </bdi>
                     {u.available === false && (
-                      <span className="rounded-xl px-2 py-0.5 text-xs leading-snug font-semibold text-balance text-muted ring-1 ring-inset ring-line-strong">الوحدة دي مبقتش متاحة</span>
+                      <span className="rounded-xl px-2 py-0.5 text-xs leading-snug font-semibold text-balance text-muted ring-1 ring-inset ring-line-strong">{t("This unit is no longer available", "الوحدة دي مبقتش متاحة")}</span>
                     )}
                   </span>
                 </th>

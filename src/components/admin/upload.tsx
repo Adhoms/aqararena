@@ -6,6 +6,8 @@ import { upload } from "@vercel/blob/client";
 import { addMediaBatch } from "@/app/admin/actions";
 import { IMAGE_TYPES, MAX_UPLOAD_BYTES, UPLOAD_TYPES } from "@/lib/admin/upload-config";
 import { isTypePlan } from "@/lib/type-plans";
+import { useT } from "@/i18n/client";
+import type { T } from "@/i18n/ui";
 
 // Uploads go straight from the browser to Vercel Blob (see app/admin/upload/route.ts).
 // Photos are resized and converted to WebP first: a 6 MB phone photo becomes ~300 KB,
@@ -48,19 +50,20 @@ function safeName(name: string, type: string) {
   return `${base}.${ext}`;
 }
 
-export function checkFile(file: File): string | null {
-  if (/\.(heic|heif)$/i.test(file.name) || file.type === "image/heic") return `${file.name}: صيغة HEIC غير مدعومة في المتصفحات. حوّلها لـ JPG أولًا.`;
-  if (!UPLOAD_TYPES.includes(file.type)) return `${file.name}: نوع الملف غير مدعوم (صور، PDF، أو فيديو MP4).`;
-  if (file.size > MAX_UPLOAD_BYTES) return `${file.name}: الملف أكبر من ${MAX_UPLOAD_BYTES / 1024 / 1024} ميجا.`;
+export function checkFile(file: File, t: T): string | null {
+  if (/\.(heic|heif)$/i.test(file.name) || file.type === "image/heic") return t(`${file.name}: HEIC isn't supported in browsers. Convert it to JPG first.`, `${file.name}: صيغة HEIC غير مدعومة في المتصفحات. حوّلها لـ JPG أولًا.`);
+  if (!UPLOAD_TYPES.includes(file.type)) return t(`${file.name}: file type not supported (images, PDF or MP4 video).`, `${file.name}: نوع الملف غير مدعوم (صور، PDF، أو فيديو MP4).`);
+  if (file.size > MAX_UPLOAD_BYTES) return t(`${file.name}: the file is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`, `${file.name}: الملف أكبر من ${MAX_UPLOAD_BYTES / 1024 / 1024} ميجا.`);
   return null;
 }
 
 export async function uploadFile(
+  t: T,
   file: File,
   folder: string,
   opts: { plan?: boolean; onProgress?: (pct: number) => void; handleUploadUrl?: string } = {},
 ): Promise<Uploaded> {
-  const problem = checkFile(file);
+  const problem = checkFile(file, t);
   if (problem) throw new Error(problem);
 
   let body: Blob = file;
@@ -85,8 +88,8 @@ export async function uploadFile(
     return { url: result.url, width, height, contentType };
   } catch (e) {
     const message = e instanceof Error ? e.message : "";
-    if (/client token|503|غير مفعّل/i.test(message)) throw new Error("رفع الملفات غير مفعّل على هذا السيرفر. الصق رابط الملف بدلًا من ذلك.");
-    throw new Error(message || "تعذّر رفع الملف");
+    if (/client token|503|not enabled|غير مفعّل/i.test(message)) throw new Error(t("Uploads are not enabled on this server. Paste the file's link instead.", "رفع الملفات غير مفعّل على هذا السيرفر. الصق رابط الملف بدلًا من ذلك."));
+    throw new Error(message || t("Couldn't upload the file", "تعذّر رفع الملف"));
   }
 }
 
@@ -115,6 +118,7 @@ export function UploadField({
   hint?: string;
   required?: boolean;
 }) {
+  const t = useT();
   const id = useId();
   const [value, setValue] = useState(defaultValue ?? "");
   const [progress, setProgress] = useState<number | null>(null);
@@ -126,10 +130,10 @@ export function UploadField({
     setError("");
     setProgress(0);
     try {
-      const { url } = await uploadFile(file, folder, { plan, onProgress: setProgress });
+      const { url } = await uploadFile(t, file, folder, { plan, onProgress: setProgress });
       setValue(url);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "تعذّر رفع الملف");
+      setError(e instanceof Error ? e.message : t("Couldn't upload the file", "تعذّر رفع الملف"));
     } finally {
       setProgress(null);
       if (fileRef.current) fileRef.current.value = "";
@@ -158,13 +162,13 @@ export function UploadField({
           className="admin-input min-w-0 flex-1"
         />
         <button type="button" className="admin-btn-ghost shrink-0" disabled={progress !== null} onClick={() => fileRef.current?.click()}>
-          {progress === null ? "رفع من الجهاز" : `${Math.round(progress)}%`}
+          {progress === null ? t("Upload from your device", "رفع من الجهاز") : `${Math.round(progress)}%`}
         </button>
         <input ref={fileRef} type="file" accept={accept} hidden onChange={(e) => onFile(e.target.files?.[0])} />
       </div>
       {hint && <span className="text-xs text-muted">{hint}</span>}
-      {error && <span className="text-xs text-red-700 dark:text-red-300">{error}</span>}
-      <span data-error-for={name} className="text-xs text-red-700 empty:hidden dark:text-red-300" />
+      {error && <span className="text-xs text-danger">{error}</span>}
+      <span data-error-for={name} className="text-xs text-danger empty:hidden" />
     </div>
   );
 }
@@ -189,6 +193,7 @@ export function BulkMediaUpload({
   /** The project's unit types, for floor plans of one of them. */
   types: { value: string; label: string }[];
 }) {
+  const t = useT();
   const router = useRouter();
   const [kind, setKind] = useState("IMAGE");
   const [group, setGroup] = useState(groups[0]?.value ?? "");
@@ -203,7 +208,7 @@ export function BulkMediaUpload({
     if (!files.length) return;
     setBusy(true);
     setMessage("");
-    setRows(files.map((f) => ({ name: f.name, pct: 0, error: checkFile(f) ?? undefined })));
+    setRows(files.map((f) => ({ name: f.name, pct: 0, error: checkFile(f, t) ?? undefined })));
     const update = (i: number, patch: Partial<Row>) => setRows((r) => r.map((row, j) => (j === i ? { ...row, ...patch } : row)));
 
     const done: { url: string; width?: number; height?: number }[] = [];
@@ -212,13 +217,13 @@ export function BulkMediaUpload({
     async function worker() {
       while (next < files.length) {
         const i = next++;
-        if (checkFile(files[i])) continue;
+        if (checkFile(files[i], t)) continue;
         try {
-          const up = await uploadFile(files[i], folder, { plan: kind === "MASTER_PLAN", onProgress: (pct) => update(i, { pct }) });
+          const up = await uploadFile(t, files[i], folder, { plan: kind === "MASTER_PLAN", onProgress: (pct) => update(i, { pct }) });
           done[i] = up;
           update(i, { pct: 100, done: true });
         } catch (e) {
-          update(i, { error: e instanceof Error ? e.message : "تعذّر الرفع" });
+          update(i, { error: e instanceof Error ? e.message : t("Couldn't upload", "تعذّر الرفع") });
         }
       }
     }
@@ -230,7 +235,7 @@ export function BulkMediaUpload({
       setMessage(res.message ?? "");
       if (res.ok) router.refresh();
     } else {
-      setMessage("لم يُرفع أي ملف.");
+      setMessage(t("No file was uploaded.", "لم يُرفع أي ملف."));
     }
     setBusy(false);
     if (fileRef.current) fileRef.current.value = "";
@@ -247,10 +252,10 @@ export function BulkMediaUpload({
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-dashed border-brand/50 bg-brand/5 p-4">
-      <p className="font-medium">رفع عدة ملفات مرة واحدة</p>
+      <p className="font-medium">{t("Upload several files at once", "رفع عدة ملفات مرة واحدة")}</p>
       <div className="flex flex-wrap items-end gap-3 text-sm">
         <label className="flex flex-col gap-1.5">
-          <span className="font-medium">النوع</span>
+          <span className="font-medium">{t("Type", "النوع")}</span>
           <select className="admin-input" value={kind} onChange={(e) => setKind(e.target.value)} disabled={busy}>
             {kinds.map((k) => (
               <option key={k.value} value={k.value}>
@@ -261,12 +266,12 @@ export function BulkMediaUpload({
         </label>
         {isTypePlan(kind) && types.length > 0 && (
           <label className="flex flex-col gap-1.5">
-            <span className="font-medium">النموذج</span>
+            <span className="font-medium">{t("Model", "النموذج")}</span>
             <select className="admin-input" value={type} onChange={(e) => setType(e.target.value)} disabled={busy}>
-              <option value="">للمشروع كله</option>
-              {types.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
+              <option value="">{t("Whole project", "للمشروع كله")}</option>
+              {types.map((ty) => (
+                <option key={ty.value} value={ty.value}>
+                  {ty.label}
                 </option>
               ))}
             </select>
@@ -274,7 +279,7 @@ export function BulkMediaUpload({
         )}
         {kind === "IMAGE" && (
           <label className="flex flex-col gap-1.5">
-            <span className="font-medium">التبويب</span>
+            <span className="font-medium">{t("Tab", "التبويب")}</span>
             <select className="admin-input" value={group} onChange={(e) => setGroup(e.target.value)} disabled={busy}>
               {groups.map((g) => (
                 <option key={g.value} value={g.value}>
@@ -285,11 +290,11 @@ export function BulkMediaUpload({
           </label>
         )}
         <button type="button" className="admin-btn" disabled={busy} onClick={() => fileRef.current?.click()}>
-          {busy ? "جارٍ الرفع…" : "اختر الملفات"}
+          {busy ? t("Uploading…", "جارٍ الرفع…") : t("Choose files", "اختر الملفات")}
         </button>
         <input ref={fileRef} type="file" multiple accept={accept} hidden onChange={(e) => onFiles(e.target.files)} />
       </div>
-      <p className="text-xs text-muted">الصور تُصغَّر وتتحول لـ WebP تلقائيًا قبل الرفع. يمكنك اختيار عشرات الصور مرة واحدة.</p>
+      <p className="text-xs text-muted">{t("Photos are shrunk and converted to WebP automatically before upload. You can pick dozens of photos at once.", "الصور تُصغَّر وتتحول لـ WebP تلقائيًا قبل الرفع. يمكنك اختيار عشرات الصور مرة واحدة.")}</p>
       {rows.length > 0 && (
         <ul className="flex flex-col gap-1 text-xs">
           {rows.map((r, i) => (
@@ -298,9 +303,9 @@ export function BulkMediaUpload({
                 {r.name}
               </span>
               {r.error ? (
-                <span className="text-red-700 dark:text-red-300">{r.error}</span>
+                <span className="text-danger">{r.error}</span>
               ) : r.done ? (
-                <span className="text-brand">✓</span>
+                <span className="text-brand dark:text-on-dark">✓</span>
               ) : (
                 <span className="text-muted">{Math.round(r.pct)}%</span>
               )}
@@ -309,7 +314,7 @@ export function BulkMediaUpload({
         </ul>
       )}
       {message && (
-        <p role="status" className="text-sm text-brand">
+        <p role="status" className="text-sm text-brand dark:text-on-dark">
           {message}
         </p>
       )}

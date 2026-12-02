@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CLIENT_CSV_HEADER, CSV_BOM, clientsCsv, csvCell, cutRow, sheetPhone, toCsv } from "./csv";
+import { clientCsvHeader, CSV_BOM, clientsCsv, csvCell, cutRow, sheetPhone, toCsv } from "./csv";
 
 test("a cell that could run as a formula gets a leading apostrophe", () => {
   assert.equal(csvCell("=SUM(A1:A9)"), "'=SUM(A1:A9)");
@@ -62,6 +62,6 @@ test("the team's clients: owner, stage, phone, email, next follow-up and created
     },
   ]);
   const [header, row] = csv.slice(1).split("\r\n");
-  assert.equal(header, CLIENT_CSV_HEADER.join(","));
+  assert.equal(header, clientCsvHeader().join(","));
   assert.equal(row, "أحمد علي,سارة,بنتفاوض,010 1234 5678,,2026-11-26 11:00,2026-11-25");
 });

@@ -34,7 +34,7 @@ export function ContactForm({ locale, labels, initialKind }: { locale: "ar" | "e
     <label className="flex flex-col gap-1.5 text-sm">
       <span className="font-medium text-ink">{label}</span>
       {el}
-      {e[name] && <span className="text-xs text-red-700 dark:text-red-300">{e[name]}</span>}
+      {e[name] && <span className="text-xs text-red-700">{e[name]}</span>}
     </label>
   );
 
@@ -70,7 +70,7 @@ export function ContactForm({ locale, labels, initialKind }: { locale: "ar" | "e
         <button type="submit" disabled={pending} className="inline-flex min-h-12 items-center rounded-full bg-brand px-7 font-medium text-white transition-colors hover:bg-brand-2 disabled:opacity-60">
           {pending ? labels.sending : labels.send}
         </button>
-        <p role="status" aria-live="polite" className={`text-sm ${state.ok ? "text-brand" : "text-red-700 dark:text-red-300"}`}>
+        <p role="status" aria-live="polite" className={`text-sm ${state.ok ? "text-brand" : "text-red-700"}`}>
           {!pending && state.message}
         </p>
       </div>

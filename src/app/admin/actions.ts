@@ -1,5 +1,6 @@
 "use server";
 
+import { getT } from "@/i18n/server";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
@@ -15,7 +16,8 @@ import { toStepRows } from "@/lib/catalog/plan-steps";
 import { recordPriceHistory, restartPriceTracking } from "@/lib/price-history";
 import { isTypePlan } from "@/lib/type-plans";
 import { findTwinUnit, zoneOfProject } from "@/lib/units";
-import { HOLDS_NOUN, countAr } from "@/lib/format";
+import { HOLDS_NOUN, countUi } from "@/lib/format";
+import type { T } from "@/i18n/ui";
 import { releaseHoldsOfUnavailable, releaseHoldsOutOfSales } from "@/lib/sales/hold-service";
 import { deleteOfferPdfs } from "@/lib/sales/offer-blob";
 import { setSalesEnabled } from "@/lib/sales/sales-switch";
@@ -25,7 +27,7 @@ import { PHOTO_GROUPS, SUB_TYPES, ZONE_KINDS } from "@/lib/property";
 // Every admin write goes through here. Each action checks the session first and refreshes
 // the public catalog cache ("catalog" tag) after saving, so the site shows the change at once.
 
-const SAVED: FormState = { ok: true, message: "تم الحفظ ✓" };
+const saved = (t: T): FormState => ({ ok: true, message: t("Saved ✓", "تم الحفظ ✓") });
 
 function published() {
   updateTag(CATALOG_TAG);
@@ -42,21 +44,24 @@ function dbError(e: unknown, uniqueField: string, uniqueMessage: string): FormSt
 const today = () => new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
 
 /** "تم الحفظ ✓" and, when the save released Sales holds, how many. */
-const savedReleasing = (released: number): FormState =>
-  released ? { ok: true, message: `تم الحفظ ✓ واتلغى ${countAr(released, HOLDS_NOUN)} في AqarArena Sales` } : SAVED;
+const savedReleasing = (released: number, t: T): FormState =>
+  released
+    ? { ok: true, message: t(`Saved ✓ and ${countUi(released, HOLDS_NOUN, "en")} cancelled in AqarArena Sales`, `تم الحفظ ✓ واتلغى ${countUi(released, HOLDS_NOUN, t.locale)} في AqarArena Sales`) }
+    : saved(t);
 
 // ─── Session ────────────────────────────────────────────────────────────
 
 export async function login(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   const password = data.get("password");
   const keys = [`admin:${await clientIp()}`];
   const wait = await lockedMinutes(keys);
-  if (wait) return { ok: false, message: lockedMessage(wait) };
+  if (wait) return { ok: false, message: lockedMessage(wait, t) };
   if (typeof password !== "string" || !passwordMatches(password)) {
     // Slow down guessing a little.
     await new Promise((r) => setTimeout(r, 800));
     await recordFailure(keys);
-    return { ok: false, message: "كلمة المرور غير صحيحة" };
+    return { ok: false, message: t("Wrong password", "كلمة المرور غير صحيحة") };
   }
   await clearFailures(keys);
   await startSession();
@@ -66,8 +71,9 @@ export async function login(_: FormState, data: FormData): Promise<FormState> {
 // ─── Developers ─────────────────────────────────────────────────────────
 
 export async function saveDeveloper(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const values = readDeveloper(f);
   if (!f.ok) return f.result();
@@ -77,42 +83,45 @@ export async function saveDeveloper(_: FormState, data: FormData): Promise<FormS
     if (id) await db.developer.update({ where: { id }, data: values });
     else newId = (await db.developer.create({ data: values })).id;
   } catch (e) {
-    return dbError(e, "slug", "هذا الرابط المختصر مستخدم لمطور آخر");
+    return dbError(e, "slug", t("This short link is used by another developer", "هذا الرابط المختصر مستخدم لمطور آخر"));
   }
   published();
   if (newId) redirect(`/admin/developers/${newId}?created=1`);
-  return SAVED;
+  return saved(t);
 }
 
 /** Turns AqarArena Sales on or off for a company (sales-switch.ts). */
 export async function setDeveloperSales(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const value = data.get("enabled");
-  if (!id || (value !== "on" && value !== "off")) return { ok: false, message: "طلب غير صحيح" };
-  const result = await setSalesEnabled(id, value === "on");
+  if (!id || (value !== "on" && value !== "off")) return { ok: false, message: t("Invalid request", "طلب غير صحيح") };
+  const result = await setSalesEnabled(id, value === "on", new Date(), t);
   if (!result.ok) return { ok: false, message: result.message };
   console.info("[sales-switch]", { developer: id, enabled: value === "on", released: result.released });
   revalidatePath(`/admin/developers/${id}`);
-  return { ok: true, message: result.released ? `${result.message} واتلغى ${countAr(result.released, HOLDS_NOUN)}` : result.message };
+  return { ok: true, message: result.released ? t(`${result.message}; ${countUi(result.released, HOLDS_NOUN, "en")} cancelled`, `${result.message} واتلغى ${countUi(result.released, HOLDS_NOUN, t.locale)}`) : result.message };
 }
 
 /** Moves the last day of a company's free year of Sales (or clears it). */
 export async function saveSalesFreeUntil(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const salesFreeUntil = f.date("salesFreeUntil");
   if (!f.ok || !id) return f.result();
   await db.developer.update({ where: { id }, data: { salesFreeUntil } });
   revalidatePath(`/admin/developers/${id}`);
-  return SAVED;
+  return saved(t);
 }
 
 export async function deleteDeveloper(data: FormData) {
+  const t = await getT();
   await requireAdmin();
-  const id = new FormReader(data).id("id");
+  const id = new FormReader(data, t).id("id");
   if (id) {
     const pdfs = await db.$transaction(
       async (tx) => {
@@ -136,30 +145,32 @@ export async function deleteDeveloper(data: FormData) {
 // ─── Areas ──────────────────────────────────────────────────────────────
 
 export async function saveArea(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const nameEn = f.requiredText("nameEn", 200);
   const values = { nameAr: f.requiredText("nameAr", 200), nameEn, slug: f.slug("slug", nameEn) };
   if (!f.ok) return f.result();
   try {
     await db.area.create({ data: values });
   } catch (e) {
-    return dbError(e, "slug", "هذه المنطقة موجودة بالفعل");
+    return dbError(e, "slug", t("This area already exists", "هذه المنطقة موجودة بالفعل"));
   }
   published();
-  return { ok: true, message: "تمت إضافة المنطقة ✓" };
+  return { ok: true, message: t("Area added ✓", "تمت إضافة المنطقة ✓") };
 }
 
 // ─── Projects ───────────────────────────────────────────────────────────
 
 export async function saveProject(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const developerId = f.id("developerId");
   const areaId = f.id("areaId");
-  if (!developerId) f.errors.developerId = "اختر المطور";
-  if (!areaId) f.errors.areaId = "اختر المنطقة";
+  if (!developerId) f.errors.developerId = t("Choose the developer", "اختر المطور");
+  if (!areaId) f.errors.areaId = t("Choose the area", "اختر المنطقة");
   const values = readProject(f);
   if (!f.ok || !developerId || !areaId) return f.result();
 
@@ -180,16 +191,17 @@ export async function saveProject(_: FormState, data: FormData): Promise<FormSta
       });
     } else newId = (await db.project.create({ data: { ...values, ...relations } })).id;
   } catch (e) {
-    return dbError(e, "slug", "هذا الرابط المختصر مستخدم لمشروع آخر");
+    return dbError(e, "slug", t("This short link is used by another project", "هذا الرابط المختصر مستخدم لمشروع آخر"));
   }
   published();
   if (newId) redirect(`/admin/projects/${newId}?created=1`);
-  return savedReleasing(released);
+  return savedReleasing(released, t);
 }
 
 export async function deleteProject(data: FormData) {
+  const t = await getT();
   await requireAdmin();
-  const id = new FormReader(data).id("id");
+  const id = new FormReader(data, t).id("id");
   if (id) await db.project.delete({ where: { id } });
   published();
   redirect("/admin");
@@ -204,8 +216,9 @@ async function touchPrices(projectId: string) {
 // ─── Unit types ─────────────────────────────────────────────────────────
 
 export async function saveTypology(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const projectId = f.id("projectId");
   const values = readTypology(f);
@@ -220,29 +233,30 @@ export async function saveTypology(_: FormState, data: FormData): Promise<FormSt
       });
     } else await db.typology.create({ data: { ...values, projectId } });
   } catch (e) {
-    return dbError(e, "code", "هذا الكود مستخدم لنموذج آخر في نفس المشروع");
+    return dbError(e, "code", t("This code is used by another model in the same project", "هذا الكود مستخدم لنموذج آخر في نفس المشروع"));
   }
   await touchPrices(projectId);
   published();
-  return id ? savedReleasing(released) : { ok: true, message: "تمت الإضافة ✓" };
+  return id ? savedReleasing(released, t) : { ok: true, message: t("Added ✓", "تمت الإضافة ✓") };
 }
 
 // ─── Units ──────────────────────────────────────────────────────────────
 
 export async function saveUnit(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const projectId = f.id("projectId");
   const typologyId = f.id("typologyId");
   const values = readUnit(f);
-  if (!typologyId) f.errors.typologyId = "اختر النموذج";
-  if (projectId && (await zoneOfProject(projectId, values.zoneId)) === false) f.errors.zoneId = "المنطقة دي مش في الماستر بلان بتاع المشروع";
+  if (!typologyId) f.errors.typologyId = t("Choose the model", "اختر النموذج");
+  if (projectId && (await zoneOfProject(projectId, values.zoneId)) === false) f.errors.zoneId = t("That zone isn't in the project's master plan", "المنطقة دي مش في الماستر بلان بتاع المشروع");
   if (!f.ok || !projectId || !typologyId) return f.result();
   // The unit type must be one of this project's.
   const typology = await db.typology.findFirst({ where: { id: typologyId, projectId }, select: { id: true } });
-  if (!typology) return { ok: false, message: "النموذج ده مش في المشروع", errors: { typologyId: "اختر النموذج" } };
-  if (await findTwinUnit(projectId, values.building, values.unitNumber, id)) return { ok: false, message: "فيه وحدة بنفس الرقم في نفس المبنى", errors: { unitNumber: "الرقم ده مستخدم في نفس المبنى" } };
+  if (!typology) return { ok: false, message: t("That model isn't in the project", "النموذج ده مش في المشروع"), errors: { typologyId: t("Choose the model", "اختر النموذج") } };
+  if (await findTwinUnit(projectId, values.building, values.unitNumber, id)) return { ok: false, message: t("A unit with the same number already exists in this building", "فيه وحدة بنفس الرقم في نفس المبنى"), errors: { unitNumber: t("This number is already used in the same building", "الرقم ده مستخدم في نفس المبنى") } };
   let released = 0;
   if (id) {
     released = await db.$transaction(async (tx) => {
@@ -256,14 +270,15 @@ export async function saveUnit(_: FormState, data: FormData): Promise<FormState>
     });
   } else await db.unit.create({ data: { ...values, typologyId } });
   published();
-  if (!id) return { ok: true, message: "تمت الإضافة ✓" };
-  return released ? { ok: true, message: "تم الحفظ ✓ والحجز المؤقت على الوحدة اتلغى" } : SAVED;
+  if (!id) return { ok: true, message: t("Added ✓", "تمت الإضافة ✓") };
+  return released ? { ok: true, message: t("Saved ✓ and the temporary hold on the unit was cancelled", "تم الحفظ ✓ والحجز المؤقت على الوحدة اتلغى") } : saved(t);
 }
 
 /** Removes every unit of a project, e.g. before importing a fresh list from Excel. */
 export async function deleteProjectUnits(data: FormData) {
+  const t = await getT();
   await requireAdmin();
-  const projectId = new FormReader(data).id("id");
+  const projectId = new FormReader(data, t).id("id");
   if (!projectId) return;
   await db.unit.deleteMany({ where: { typology: { projectId } } });
   published();
@@ -272,8 +287,9 @@ export async function deleteProjectUnits(data: FormData) {
 // ─── Payment plans ──────────────────────────────────────────────────────
 
 export async function savePaymentPlan(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const projectId = f.id("projectId");
   const { steps, ...plan } = readPaymentPlan(f);
@@ -285,14 +301,15 @@ export async function savePaymentPlan(_: FormState, data: FormData): Promise<For
   else await db.paymentPlan.create({ data: { ...values, projectId, steps: { createMany: { data: rows } } } });
   await touchPrices(projectId);
   published();
-  return id ? SAVED : { ok: true, message: "تمت الإضافة ✓" };
+  return id ? saved(t) : { ok: true, message: t("Added ✓", "تمت الإضافة ✓") };
 }
 
 // ─── Master-plan zones ──────────────────────────────────────────────────
 
 export async function saveZone(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const projectId = f.id("projectId");
   const values = {
@@ -319,7 +336,7 @@ export async function saveZone(_: FormState, data: FormData): Promise<FormState>
   if (id) await db.masterPlanZone.update({ where: { id, projectId }, data: values });
   else await db.masterPlanZone.create({ data: { ...values, projectId } });
   published();
-  return id ? SAVED : { ok: true, message: "تمت الإضافة ✓" };
+  return id ? saved(t) : { ok: true, message: t("Added ✓", "تمت الإضافة ✓") };
 }
 
 // ─── Media ──────────────────────────────────────────────────────────────
@@ -327,13 +344,14 @@ export async function saveZone(_: FormState, data: FormData): Promise<FormState>
 const typeOfProject = (id: string, projectId: string) => db.typology.findFirst({ where: { id, projectId }, select: { id: true } });
 
 export async function saveMedia(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const projectId = f.id("projectId");
   const kind = f.oneOf("kind", MEDIA_KINDS, { required: true }) ?? "IMAGE";
   const group = f.oneOf("group", PHOTO_GROUPS);
-  if (kind === "IMAGE" && !group) f.errors.group = "اختر تبويب الصورة";
+  if (kind === "IMAGE" && !group) f.errors.group = t("Choose the photo tab", "اختر تبويب الصورة");
   const values = {
     kind,
     group: kind === "IMAGE" ? group : null,
@@ -344,12 +362,12 @@ export async function saveMedia(_: FormState, data: FormData): Promise<FormState
     // Only a floor plan or a layout sketch belongs to a unit type, and only to one of this project's.
     typologyId: isTypePlan(kind) ? f.id("typologyId") : null,
   };
-  if (values.typologyId && projectId && !(await typeOfProject(values.typologyId, projectId))) f.errors.typologyId = "النموذج ده مش في المشروع";
+  if (values.typologyId && projectId && !(await typeOfProject(values.typologyId, projectId))) f.errors.typologyId = t("That model isn't in the project", "النموذج ده مش في المشروع");
   if (!f.ok || !projectId) return f.result();
   if (id) await db.media.update({ where: { id, projectId }, data: values });
   else await db.media.create({ data: { ...values, projectId } });
   published();
-  return id ? SAVED : { ok: true, message: "تمت الإضافة ✓" };
+  return id ? saved(t) : { ok: true, message: t("Added ✓", "تمت الإضافة ✓") };
 }
 
 /** Saves many uploaded files of one kind at once (from the "upload several files" box). */
@@ -361,17 +379,18 @@ export async function addMediaBatch(input: {
   typologyId: string | null;
   items: { url: string; width?: number; height?: number }[];
 }): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
   const kind = (MEDIA_KINDS as readonly string[]).includes(input.kind) ? (input.kind as (typeof MEDIA_KINDS)[number]) : null;
   const group = kind === "IMAGE" && (PHOTO_GROUPS as readonly string[]).includes(input.group ?? "") ? (input.group as (typeof PHOTO_GROUPS)[number]) : null;
-  if (!kind || (kind === "IMAGE" && !group)) return { ok: false, message: "اختر النوع والتبويب" };
+  if (!kind || (kind === "IMAGE" && !group)) return { ok: false, message: t("Choose the type and the tab", "اختر النوع والتبويب") };
   const items = input.items.filter((i) => typeof i.url === "string" && /^https:\/\/\S+$/.test(i.url) && i.url.length <= 2000).slice(0, 200);
-  if (!items.length) return { ok: false, message: "لا توجد ملفات صالحة" };
+  if (!items.length) return { ok: false, message: t("No valid files", "لا توجد ملفات صالحة") };
 
   const project = await db.project.findUnique({ where: { id: input.projectId }, select: { id: true } });
-  if (!project) return { ok: false, message: "المشروع غير موجود" };
+  if (!project) return { ok: false, message: t("Project not found", "المشروع غير موجود") };
   const typologyId = isTypePlan(kind) && typeof input.typologyId === "string" && input.typologyId ? input.typologyId : null;
-  if (typologyId && !(await typeOfProject(typologyId, project.id))) return { ok: false, message: "النموذج ده مش في المشروع" };
+  if (typologyId && !(await typeOfProject(typologyId, project.id))) return { ok: false, message: t("That model isn't in the project", "النموذج ده مش في المشروع") };
   const last = await db.media.aggregate({ where: { projectId: project.id, kind }, _max: { sortOrder: true } });
   const start = (last._max.sortOrder ?? -1) + 1;
   const size = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n > 0 && n < 100000 ? n : null);
@@ -389,14 +408,15 @@ export async function addMediaBatch(input: {
     })),
   });
   published();
-  return { ok: true, message: `تمت إضافة ${items.length} ملف ✓` };
+  return { ok: true, message: t(`${items.length} files added ✓`, `تمت إضافة ${items.length} ملف ✓`) };
 }
 
 // ─── Distances ──────────────────────────────────────────────────────────
 
 export async function saveDistance(_: FormState, data: FormData): Promise<FormState> {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const projectId = f.id("projectId");
   const values = {
@@ -409,7 +429,7 @@ export async function saveDistance(_: FormState, data: FormData): Promise<FormSt
   if (id) await db.projectDistance.update({ where: { id, projectId }, data: values });
   else await db.projectDistance.create({ data: { ...values, projectId } });
   published();
-  return id ? SAVED : { ok: true, message: "تمت الإضافة ✓" };
+  return id ? saved(t) : { ok: true, message: t("Added ✓", "تمت الإضافة ✓") };
 }
 
 // ─── Deleting project parts ─────────────────────────────────────────────
@@ -424,8 +444,9 @@ const PARTS = {
 } as const;
 
 export async function deleteProjectPart(data: FormData) {
+  const t = await getT();
   await requireAdmin();
-  const f = new FormReader(data);
+  const f = new FormReader(data, t);
   const id = f.id("id");
   const projectId = f.id("projectId");
   const part = data.get("part");

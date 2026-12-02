@@ -1,3 +1,5 @@
+/* i18n-skip-file: the Excel file keeps its own Arabic names (sheets, columns, lists); what the screen says about an import is translated */
+import { AR, type T } from "@/i18n/ui";
 import "server-only";
 import ExcelJS from "exceljs";
 import { db } from "@/lib/db";
@@ -7,7 +9,7 @@ import { formatSteps, stepsOf, toStepRows } from "@/lib/catalog/plan-steps";
 import { matchPlans, type PlanCandidate, type PlanWanted } from "./plan-match";
 import { recordPriceHistory, restartPriceTracking } from "@/lib/price-history";
 import { unitKey, unitPriceProblem } from "@/lib/unit-rules";
-import { HOLDS_NOUN, countAr } from "@/lib/format";
+import { HOLDS_NOUN, countUi } from "@/lib/format";
 import type { Prisma } from "@/generated/prisma/client";
 import { liveHoldCount, lockUnits, releaseHoldsOfUnavailable, releaseHoldsOutOfSales } from "@/lib/sales/hold-service";
 import { isBusy } from "@/lib/sales/hold-errors";
@@ -23,7 +25,7 @@ import { CHOICES, SHEETS, headerMatches, norm, type Column, type SheetDef, type 
 const MAX_ROWS = 2000;
 
 /** When a save meets another change to the same units (a deadlock, or a transaction that timed out). */
-const BUSY = "فيه تعديل تاني على نفس المشروع دلوقتي، ماحدش اتحفظ. جرّب تاني بعد شوية.";
+const busy = (t: T) => t("Another change to the same project is running right now; nothing was saved. Try again shortly.", "فيه تعديل تاني على نفس المشروع دلوقتي، ماحدش اتحفظ. جرّب تاني بعد شوية.");
 
 /**
  * The units a save may take out of Sales: the units it updates (one may move to a type without a
@@ -97,7 +99,7 @@ const NO = new Set(["لا", "no", "n", "false", "0", ""]);
 type Problem = { sheet: string; row: number; column: string; message: string };
 
 /** One row of a sheet, turned into the FormData that the shared readers expect. */
-function rowToForm(def: SheetDef, cells: Map<string, ExcelJS.Cell>, problem: (column: string, message: string) => void) {
+function rowToForm(def: SheetDef, cells: Map<string, ExcelJS.Cell>, problem: (column: string, message: string) => void, tr: T) {
   const data = new FormData();
   const refs: Record<string, string> = {};
   for (const col of def.columns) {
@@ -120,7 +122,7 @@ function rowToForm(def: SheetDef, cells: Map<string, ExcelJS.Cell>, problem: (co
       case "bool": {
         const t = norm(String(v === true ? "yes" : v === false ? "no" : text));
         if (YES.has(t)) data.set(col.key, "on");
-        else if (!NO.has(t)) problem(col.header, `اكتب «نعم» أو «لا»`);
+        else if (!NO.has(t)) problem(col.header, tr('Write "نعم" (yes) or "لا" (no)', `اكتب «نعم» أو «لا»`));
         break;
       }
       case "choice":
@@ -129,7 +131,7 @@ function rowToForm(def: SheetDef, cells: Map<string, ExcelJS.Cell>, problem: (co
         for (const part of parts.map((p) => p.trim()).filter(Boolean)) {
           const hit = col.choices!.find((c) => norm(c.label) === norm(part) || c.value.toLowerCase() === part.toLowerCase());
           if (hit) data.append(col.key, hit.value);
-          else problem(col.header, `«${part}» مش من القائمة`);
+          else problem(col.header, tr(`"${part}" isn't in the list`, `«${part}» مش من القائمة`));
         }
         break;
       }
@@ -146,7 +148,7 @@ function rowToForm(def: SheetDef, cells: Map<string, ExcelJS.Cell>, problem: (co
 
 type SheetRows = { def: SheetDef; present: Set<string>; rows: { row: number; cells: Map<string, ExcelJS.Cell> }[] };
 
-function readSheet(wb: ExcelJS.Workbook, def: SheetDef, problems: Problem[]): SheetRows {
+function readSheet(wb: ExcelJS.Workbook, def: SheetDef, problems: Problem[], t: T): SheetRows {
   const ws = wb.getWorksheet(def.name);
   const out: SheetRows = { def, present: new Set(), rows: [] };
   if (!ws) return out;
@@ -161,7 +163,7 @@ function readSheet(wb: ExcelJS.Workbook, def: SheetDef, problems: Problem[]): Sh
     }
   });
   for (const col of def.columns) {
-    if (col.required && !out.present.has(col.key)) problems.push({ sheet: def.name, row: 1, column: col.header, message: "العمود ده ناقص من الشيت" });
+    if (col.required && !out.present.has(col.key)) problems.push({ sheet: def.name, row: 1, column: col.header, message: t("This column is missing from the sheet", "العمود ده ناقص من الشيت") });
   }
 
   ws.eachRow({ includeEmpty: false }, (row, n) => {
@@ -176,7 +178,7 @@ function readSheet(wb: ExcelJS.Workbook, def: SheetDef, problems: Problem[]): Sh
     if (filled) out.rows.push({ row: n, cells });
   });
   if (out.rows.length > MAX_ROWS) {
-    problems.push({ sheet: def.name, row: 0, column: "", message: `أكثر من ${MAX_ROWS} صف. قسّم الملف على أكثر من مرة.` });
+    problems.push({ sheet: def.name, row: 0, column: "", message: t(`More than ${MAX_ROWS} rows. Split the file and import it in more than one go.`, `أكثر من ${MAX_ROWS} صف. قسّم الملف على أكثر من مرة.`) });
     out.rows = out.rows.slice(0, MAX_ROWS);
   }
   return out;
@@ -201,11 +203,11 @@ const ZONE_COLUMN = "منطقة الماستر بلان";
  * The zone of the project named in a cell, or the problem with the name: none of its zones has it, or
  * more than one does (two zones with the same short name, say), so the unit could land in either.
  */
-function zoneByName(zones: ZoneRef[], projectId: string, name: string): { zone: ZoneRef } | { problem: string } {
+function zoneByName(zones: ZoneRef[], projectId: string, name: string, t: T): { zone: ZoneRef } | { problem: string } {
   const found = zonesNamed(zones, projectId, name) as ZoneRef[];
   if (found.length === 1) return { zone: found[0] };
-  if (!found.length) return { problem: `مالقيناش منطقة اسمها «${name}» في الماستر بلان` };
-  return { problem: `«${name}» اسم لأكتر من منطقة في الماستر بلان. اكتب الاسم الكامل للمنطقة` };
+  if (!found.length) return { problem: t(`No zone named "${name}" in the master plan`, `مالقيناش منطقة اسمها «${name}» في الماستر بلان`) };
+  return { problem: t(`"${name}" is the name of more than one zone in the master plan. Write the zone's full name`, `«${name}» اسم لأكتر من منطقة في الماستر بلان. اكتب الاسم الكامل للمنطقة`) };
 }
 
 /**
@@ -261,7 +263,7 @@ const wantedPlan = (values: ReturnType<typeof readPaymentPlan>, projectId: strin
   steps: stepsPresent ? formatSteps(values.steps) : null,
 });
 
-export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promise<ImportResult> {
+export async function importWorkbook(buffer: ArrayBuffer, save: boolean, t: T = AR): Promise<ImportResult> {
   const problems: Problem[] = [];
   const counts: ImportResult["counts"] = {
     developers: { create: 0, update: 0 },
@@ -276,10 +278,10 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
   try {
     await wb.xlsx.load(buffer);
   } catch {
-    return fail("الملف مش Excel صالح (لازم يكون ‎.xlsx). لو الملف ‎.xls أو ‎.csv افتحه في Excel واحفظه بصيغة ‎.xlsx.");
+    return fail(t("This isn't a valid Excel file (it must be .xlsx). If it is .xls or .csv, open it in Excel and save it as .xlsx.", "الملف مش Excel صالح (لازم يكون ‎.xlsx). لو الملف ‎.xls أو ‎.csv افتحه في Excel واحفظه بصيغة ‎.xlsx."));
   }
-  const sheets = Object.fromEntries(SHEETS.map((d) => [d.key, readSheet(wb, d, problems)])) as Record<SheetKey, SheetRows>;
-  if (SHEETS.every((d) => sheets[d.key].rows.length === 0)) return fail("الملف فاضي: مالقيناش صفوف في شيتات المطورين أو المشروعات أو النماذج أو أنظمة السداد أو الوحدات.");
+  const sheets = Object.fromEntries(SHEETS.map((d) => [d.key, readSheet(wb, d, problems, t)])) as Record<SheetKey, SheetRows>;
+  if (SHEETS.every((d) => sheets[d.key].rows.length === 0)) return fail(t("The file is empty: no rows in the developers, projects, models, payment plans or units sheets.", "الملف فاضي: مالقيناش صفوف في شيتات المطورين أو المشروعات أو النماذج أو أنظمة السداد أو الوحدات."));
 
   // What is already on the site.
   const [developers, areas, projects, typologies, plans, units, zones] = await Promise.all([
@@ -315,7 +317,7 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
   const existingDevSlugs = new Set(developers.map((d) => d.slug));
 
   function check<T>(def: SheetDef, row: number, data: FormData, read: (f: FormReader) => T) {
-    const f = new FormReader(data);
+    const f = new FormReader(data, t);
     const values = read(f);
     // A missing English name already explains the missing slug.
     if (f.errors.nameEn) delete f.errors.slug;
@@ -334,10 +336,10 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
     const { def, rows, present } = sheets.developers;
     const seen = new Set<string>();
     for (const { row, cells } of rows) {
-      const { data } = rowToForm(def, cells, (column, message) => problems.push({ sheet: def.name, row, column, message }));
+      const { data } = rowToForm(def, cells, (column, message) => problems.push({ sheet: def.name, row, column, message }), t);
       const values = check(def, row, data, readDeveloper);
       if (!values.slug) continue;
-      if (seen.has(values.slug)) problems.push({ sheet: def.name, row, column: "الاسم بالإنجليزية", message: "المطور ده متكرر في الشيت" });
+      if (seen.has(values.slug)) problems.push({ sheet: def.name, row, column: "الاسم بالإنجليزية", message: t("This developer is repeated in the sheet", "المطور ده متكرر في الشيت") });
       seen.add(values.slug);
       devRows.push({ slug: values.slug, values, present });
       devs.add({ slug: values.slug }, values.nameAr, values.nameEn, values.slug);
@@ -354,16 +356,16 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
     const seen = new Set<string>();
     for (const { row, cells } of rows) {
       const say = (column: string, message: string) => problems.push({ sheet: def.name, row, column, message });
-      const { data, refs } = rowToForm(def, cells, say);
+      const { data, refs } = rowToForm(def, cells, say, t);
       const values = check(def, row, data, readProject);
       const dev = refs.developer ? devs.get(refs.developer) : undefined;
-      if (!refs.developer) say("المطور", "هذا الحقل مطلوب");
-      else if (!dev) say("المطور", `مالقيناش مطور اسمه «${refs.developer}». ضيفه في شيت المطورين`);
+      if (!refs.developer) say("المطور", t("This field is required", "هذا الحقل مطلوب"));
+      else if (!dev) say("المطور", t(`No developer named "${refs.developer}". Add them in the developers sheet`, `مالقيناش مطور اسمه «${refs.developer}». ضيفه في شيت المطورين`));
       const areaId = refs.area ? areaLookup.get(refs.area) : undefined;
-      if (!refs.area) say("المنطقة", "هذا الحقل مطلوب");
-      else if (!areaId) say("المنطقة", `مالقيناش منطقة اسمها «${refs.area}». اختار من القائمة أو ضيفها من لوحة التحكم`);
+      if (!refs.area) say("المنطقة", t("This field is required", "هذا الحقل مطلوب"));
+      else if (!areaId) say("المنطقة", t(`No area named "${refs.area}". Choose from the list or add it from the admin`, `مالقيناش منطقة اسمها «${refs.area}». اختار من القائمة أو ضيفها من لوحة التحكم`));
       if (!values.slug) continue;
-      if (seen.has(values.slug)) say("اسم المشروع بالإنجليزية", "المشروع ده متكرر في الشيت");
+      if (seen.has(values.slug)) say("اسم المشروع بالإنجليزية", t("This project is repeated in the sheet", "المشروع ده متكرر في الشيت"));
       seen.add(values.slug);
       const ref: ProjRef = projBySlug.get(values.slug) ?? { slug: values.slug, codes: new Set() };
       projBySlug.set(values.slug, ref);
@@ -388,14 +390,14 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
     const seen = new Set<string>();
     for (const { row, cells } of rows) {
       const say = (column: string, message: string) => problems.push({ sheet: def.name, row, column, message });
-      const { data, refs } = rowToForm(def, cells, say);
+      const { data, refs } = rowToForm(def, cells, say, t);
       const values = check(def, row, data, readTypology);
       const proj = refs.project ? projs.get(refs.project) : undefined;
-      if (!refs.project) say("المشروع", "هذا الحقل مطلوب");
-      else if (!proj) say("المشروع", `مالقيناش مشروع اسمه «${refs.project}». ضيفه في شيت المشروعات`);
+      if (!refs.project) say("المشروع", t("This field is required", "هذا الحقل مطلوب"));
+      else if (!proj) say("المشروع", t(`No project named "${refs.project}". Add it in the projects sheet`, `مالقيناش مشروع اسمه «${refs.project}». ضيفه في شيت المشروعات`));
       if (!proj || !values.code) continue;
       const key = `${proj.slug}/${values.code.toLowerCase()}`;
-      if (seen.has(key)) say("الكود", "الكود ده متكرر لنفس المشروع في الشيت");
+      if (seen.has(key)) say("الكود", t("This code is repeated for the same project in the sheet", "الكود ده متكرر لنفس المشروع في الشيت"));
       seen.add(key);
       counts.typologies[proj.codes.has(values.code.toLowerCase()) ? "update" : "create"]++;
       proj.codes.add(values.code.toLowerCase());
@@ -410,18 +412,18 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
     const previewRows: PlanWanted[] = [];
     for (const { row, cells } of rows) {
       const say = (column: string, message: string) => problems.push({ sheet: def.name, row, column, message });
-      const { data, refs } = rowToForm(def, cells, say);
+      const { data, refs } = rowToForm(def, cells, say, t);
       // "0:100" typed into a cell Excel formats itself becomes a time of day. Said first, so it is the cell's one message.
       const typedSteps = cells.get("steps") && rawValue(cells.get("steps")!);
-      if (typedSteps instanceof Date || typeof typedSteps === "number") say(def.columns.find((c) => c.key === "steps")!.header, "Excel قرأها كوقت، خلّي تنسيق الخانة نص");
+      if (typedSteps instanceof Date || typeof typedSteps === "number") say(def.columns.find((c) => c.key === "steps")!.header, t("Excel read it as a time; set the cell's format to text", "Excel قرأها كوقت، خلّي تنسيق الخانة نص"));
       // A blank "active" cell means active.
       if (!present.has("isActive") || !String(rawValue(cells.get("isActive")!) ?? "").trim()) data.set("isActive", "on");
       const values = check(def, row, data, readPaymentPlan);
       const proj = refs.project ? projs.get(refs.project) : undefined;
-      if (!refs.project) say("المشروع", "هذا الحقل مطلوب");
-      else if (!proj) say("المشروع", `مالقيناش مشروع اسمه «${refs.project}». ضيفه في شيت المشروعات`);
+      if (!refs.project) say("المشروع", t("This field is required", "هذا الحقل مطلوب"));
+      else if (!proj) say("المشروع", t(`No project named "${refs.project}". Add it in the projects sheet`, `مالقيناش مشروع اسمه «${refs.project}». ضيفه في شيت المشروعات`));
       const code = refs.typology || null;
-      if (proj && code && !proj.codes.has(code.toLowerCase())) say("كود النموذج", `مالقيناش نموذج بالكود «${code}» في المشروع ده`);
+      if (proj && code && !proj.codes.has(code.toLowerCase())) say("كود النموذج", t(`No model with the code "${code}" in this project`, `مالقيناش نموذج بالكود «${code}» في المشروع ده`));
       if (!proj) continue;
       planRows.push({ projSlug: proj.slug, code, values, stepsPresent: present.has("steps") });
       const typologyId = code && proj.existingId ? typIdByCode.get(`${proj.existingId}/${code.toLowerCase()}`) : null;
@@ -439,27 +441,27 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
     const seen = new Set<string>();
     for (const { row, cells } of rows) {
       const say = (column: string, message: string) => problems.push({ sheet: def.name, row, column, message });
-      const { data, refs } = rowToForm(def, cells, say);
+      const { data, refs } = rowToForm(def, cells, say, t);
       // A blank status means available; the ground floor may be written as a word.
       if (!data.get("availability")) data.set("availability", "AVAILABLE");
       if (["ارضي", "الارضي", "ground", "g"].includes(norm(String(data.get("floor") ?? "")))) data.set("floor", "0");
       const values = check(def, row, data, readUnit);
       const proj = refs.project ? projs.get(refs.project) : undefined;
-      if (!refs.project) say("المشروع", "هذا الحقل مطلوب");
-      else if (!proj) say("المشروع", `مالقيناش مشروع اسمه «${refs.project}». ضيفه في شيت المشروعات`);
+      if (!refs.project) say("المشروع", t("This field is required", "هذا الحقل مطلوب"));
+      else if (!proj) say("المشروع", t(`No project named "${refs.project}". Add it in the projects sheet`, `مالقيناش مشروع اسمه «${refs.project}». ضيفه في شيت المشروعات`));
       const code = refs.typology;
-      if (!code) say("كود النموذج", "هذا الحقل مطلوب");
-      else if (proj && !proj.codes.has(code.toLowerCase())) say("كود النموذج", `مالقيناش نموذج بالكود «${code}» في المشروع ده`);
+      if (!code) say("كود النموذج", t("This field is required", "هذا الحقل مطلوب"));
+      else if (proj && !proj.codes.has(code.toLowerCase())) say("كود النموذج", t(`No model with the code "${code}" in this project`, `مالقيناش نموذج بالكود «${code}» في المشروع ده`));
       // The zone must be one of the project's own, so only a project already on the site can have one.
       if (proj && refs.zone) {
-        const found = proj.existingId ? zoneByName(zones, proj.existingId, refs.zone) : undefined;
-        if (!found) say(ZONE_COLUMN, "المشروع لسه جديد ومالوش ماستر بلان");
+        const found = proj.existingId ? zoneByName(zones, proj.existingId, refs.zone, t) : undefined;
+        if (!found) say(ZONE_COLUMN, t("The project is new and has no master plan yet", "المشروع لسه جديد ومالوش ماستر بلان"));
         else if ("problem" in found) say(ZONE_COLUMN, found.problem);
         values.zoneId = found && "zone" in found ? found.zone.id : null;
       }
       if (!proj || !code || !values.unitNumber) continue;
       const key = unitKey(proj.slug, values.building, values.unitNumber);
-      if (seen.has(key)) say("رقم الوحدة", "الوحدة دي متكررة في الشيت (نفس المشروع والمبنى والرقم)");
+      if (seen.has(key)) say("رقم الوحدة", t("This unit is repeated in the sheet (same project, building and number)", "الوحدة دي متكررة في الشيت (نفس المشروع والمبنى والرقم)"));
       seen.add(key);
       const knownId = proj.existingId ? unitIdByKey.get(unitKey(proj.existingId, values.building, values.unitNumber)) : undefined;
       const known = Boolean(knownId);
@@ -471,16 +473,16 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
 
   const summary = (lead: string) => {
     const parts: string[] = [];
-    const add = (n: number, word: string) => n > 0 && parts.push(`${n} ${word}`);
-    add(counts.developers.create + counts.developers.update, "مطور");
-    add(counts.projects.create + counts.projects.update, "مشروع");
-    add(counts.typologies.create + counts.typologies.update, "نموذج");
-    add(counts.plans.create + counts.plans.update, "نظام سداد");
-    add(counts.units.create + counts.units.update, "وحدة");
-    return lead + parts.join("، ");
+    const add = (n: number, en: string, ar: string) => n > 0 && parts.push(`${n} ${t(en, ar)}`);
+    add(counts.developers.create + counts.developers.update, "developers", "مطور");
+    add(counts.projects.create + counts.projects.update, "projects", "مشروع");
+    add(counts.typologies.create + counts.typologies.update, "models", "نموذج");
+    add(counts.plans.create + counts.plans.update, "payment plans", "نظام سداد");
+    add(counts.units.create + counts.units.update, "units", "وحدة");
+    return lead + parts.join(t(", ", "، "));
   };
 
-  if (problems.length) return fail(`فيه ${problems.length} مشكلة لازم تتصلّح قبل الاستيراد. ماحدش اتحفظ.`);
+  if (problems.length) return fail(t(`There are ${problems.length} problems to fix before importing. Nothing was saved.`, `فيه ${problems.length} مشكلة لازم تتصلّح قبل الاستيراد. ماحدش اتحفظ.`));
   // What saving takes out of Sales: projects moved to another developer or unpublished, unit types
   // left without a price, units taken off the market. Their live holds are released.
   const before = new Map(projects.map((p) => [p.slug, { id: p.id, developer: p.developer.slug, published: p.published }]));
@@ -493,8 +495,8 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
     units: unitStatuses,
   });
   if (!save) {
-    const warning = [currencyWarning(currencyChanges), holdsLeavingWarning(await heldLeaving(leaving))].filter(Boolean).join(" ") || undefined;
-    return { ok: true, saved: false, message: summary("الملف سليم وجاهز: "), problems, counts, warning };
+    const warning = [currencyWarning(currencyChanges, t), holdsLeavingWarning(await heldLeaving(leaving), t)].filter(Boolean).join(" ") || undefined;
+    return { ok: true, saved: false, message: summary(t("The file is fine and ready: ", "الملف سليم وجاهز: ")), problems, counts, warning };
   }
   const scope = scopeOfSave(unitStatuses.flatMap((u) => (u.existingId ? [u.existingId] : [])), leaving);
 
@@ -605,20 +607,20 @@ export async function importWorkbook(buffer: ArrayBuffer, save: boolean): Promis
       { timeout: 120_000, maxWait: 20_000 },
     );
   } catch (e) {
-    if (isBusy(e)) return fail(BUSY);
+    if (isBusy(e)) return fail(busy(t));
     throw e;
   }
 
-  return { ok: true, saved: true, message: summary("تم الاستيراد ✓ ") + (released ? ` · اتلغى ${countAr(released, HOLDS_NOUN)} في AqarArena Sales` : ""), problems, counts };
+  return { ok: true, saved: true, message: summary(t("Imported ✓ ", "تم الاستيراد ✓ ")) + (released ? t(` · ${countUi(released, HOLDS_NOUN, "en")} cancelled in AqarArena Sales`, ` · اتلغى ${countUi(released, HOLDS_NOUN, "ar")} في AqarArena Sales`) : ""), problems, counts };
 }
 
 const CURRENCY_NAME: Record<string, string> = Object.fromEntries(CHOICES.currency.map((c) => [c.value, c.label]));
 
 /** The projects whose currency an import changes: their price history and price alerts start again. */
-function currencyWarning(changes: { name: string; from: string; to: string }[]) {
+function currencyWarning(changes: { name: string; from: string; to: string }[], t: T) {
   if (!changes.length) return undefined;
-  const list = changes.map((c) => `«${c.name}» (${CURRENCY_NAME[c.from] ?? c.from} ← ${CURRENCY_NAME[c.to] ?? c.to})`).join("، ");
-  return `الملف ده هيغيّر عملة: ${list}. سجل أسعارها وتنبيهات الأسعار هيبدأوا من جديد.`;
+  const list = changes.map((c) => `«${c.name}» (${CURRENCY_NAME[c.from] ?? c.from} ← ${CURRENCY_NAME[c.to] ?? c.to})`).join(t(", ", "، "));
+  return t(`This file changes the currency of: ${list}. Their price history and price alerts start again.`, `الملف ده هيغيّر عملة: ${list}. سجل أسعارها وتنبيهات الأسعار هيبدأوا من جديد.`);
 }
 
 /** How many of the units an import takes out of Sales have a live hold. */
@@ -879,19 +881,19 @@ export type UnitsImportResult = { ok: boolean; saved: boolean; message: string; 
  * and number is updated. Unit type codes must be the project's own, and a unit's price can't be
  * under its type's starting price. All rows or none.
  */
-export async function importProjectUnits(buffer: ArrayBuffer, projectId: string, save: boolean): Promise<UnitsImportResult> {
+export async function importProjectUnits(buffer: ArrayBuffer, projectId: string, save: boolean, t: T = AR): Promise<UnitsImportResult> {
   const problems: Problem[] = [];
   const fail = (message: string): UnitsImportResult => ({ ok: false, saved: false, message, problems, create: 0, update: 0 });
   const wb = new ExcelJS.Workbook();
   try {
     await wb.xlsx.load(buffer);
   } catch {
-    return fail("الملف مش Excel صالح (لازم يكون ‎.xlsx).");
+    return fail(t("This isn't a valid Excel file (it must be .xlsx).", "الملف مش Excel صالح (لازم يكون ‎.xlsx)."));
   }
   const def = projectUnitsDef();
-  if (!wb.getWorksheet(def.name)) return fail(`مالقيناش شيت اسمه «${def.name}». نزّل الملف من الصفحة دي وعدّل عليه.`);
-  const { rows, present } = readSheet(wb, def, problems);
-  if (!rows.length && !problems.length) return fail("الشيت فاضي.");
+  if (!wb.getWorksheet(def.name)) return fail(t(`No sheet named "${def.name}". Download the file from this page and edit it.`, `مالقيناش شيت اسمه «${def.name}». نزّل الملف من الصفحة دي وعدّل عليه.`));
+  const { rows, present } = readSheet(wb, def, problems, t);
+  if (!rows.length && !problems.length) return fail(t("The sheet is empty.", "الشيت فاضي."));
 
   const [types, existing, zones] = await Promise.all([
     db.typology.findMany({ where: { projectId, priceFrom: { not: null } }, select: { id: true, code: true, priceFrom: true } }),
@@ -905,37 +907,37 @@ export async function importProjectUnits(buffer: ArrayBuffer, projectId: string,
   const out: { id?: string; typologyId: string; values: ReturnType<typeof readUnit> }[] = [];
   for (const { row, cells } of rows) {
     const say = (column: string, message: string) => problems.push({ sheet: def.name, row, column, message });
-    const { data, refs } = rowToForm(def, cells, say);
+    const { data, refs } = rowToForm(def, cells, say, t);
     if (!data.get("availability")) data.set("availability", "AVAILABLE");
     if (["ارضي", "الارضي", "ground", "g"].includes(norm(String(data.get("floor") ?? "")))) data.set("floor", "0");
-    const f = new FormReader(data);
+    const f = new FormReader(data, t);
     const values = readUnit(f);
     for (const [key, message] of Object.entries(f.errors)) say(def.columns.find((c) => c.key === key)?.header ?? key, message);
     const type = refs.typology ? typeByCode.get(refs.typology.toLowerCase()) : undefined;
-    if (!refs.typology) say("كود النموذج", "هذا الحقل مطلوب");
-    else if (!type) say("كود النموذج", `مالقيناش نموذج بالكود «${refs.typology}» في المشروع ده`);
-    const priceProblem = type ? unitPriceProblem(values.price, Number(type.priceFrom)) : null;
+    if (!refs.typology) say("كود النموذج", t("This field is required", "هذا الحقل مطلوب"));
+    else if (!type) say("كود النموذج", t(`No model with the code "${refs.typology}" in this project`, `مالقيناش نموذج بالكود «${refs.typology}» في المشروع ده`));
+    const priceProblem = type ? unitPriceProblem(values.price, Number(type.priceFrom), t) : null;
     if (priceProblem) say(def.columns.find((c) => c.key === "price")?.header ?? "price", priceProblem);
     if (refs.zone) {
-      const found = zoneByName(zones, projectId, refs.zone);
+      const found = zoneByName(zones, projectId, refs.zone, t);
       if ("problem" in found) say(ZONE_COLUMN, found.problem);
       values.zoneId = "zone" in found ? found.zone.id : null;
     }
     if (!type || !values.unitNumber) continue;
     const key = unitKey(values.building, values.unitNumber);
-    if (seen.has(key)) say("رقم الوحدة", "الوحدة دي متكررة في الشيت (نفس المبنى والرقم)");
+    if (seen.has(key)) say("رقم الوحدة", t("This unit is repeated in the sheet (same building and number)", "الوحدة دي متكررة في الشيت (نفس المبنى والرقم)"));
     seen.add(key);
     out.push({ id: idByKey.get(key), typologyId: type.id, values });
   }
 
   const create = out.filter((u) => !u.id).length;
   const update = out.length - create;
-  if (problems.length) return fail(`فيه ${problems.length} مشكلة لازم تتصلّح. ماحدش اتحفظ.`);
+  if (problems.length) return fail(t(`There are ${problems.length} problems to fix. Nothing was saved.`, `فيه ${problems.length} مشكلة لازم تتصلّح. ماحدش اتحفظ.`));
   // Units this sheet takes off the market lose their Sales holds when it is saved (spec section 6).
   const leaving = out.flatMap((u) => (u.id && u.values.availability !== "AVAILABLE" ? [{ id: u.id, availability: u.values.availability }] : []));
   if (!save) {
-    const warning = holdsLeavingWarning(await heldLeaving(leavingSales({ units: leaving.map((u) => ({ existingId: u.id, availability: u.availability })) })));
-    return { ok: true, saved: false, message: `الملف سليم: ${create} وحدة جديدة و${update} تحديث.`, problems, create, update, warning };
+    const warning = holdsLeavingWarning(await heldLeaving(leavingSales({ units: leaving.map((u) => ({ existingId: u.id, availability: u.availability })) })), t);
+    return { ok: true, saved: false, message: t(`The file is fine: ${create} new units and ${update} updates.`, `الملف سليم: ${create} وحدة جديدة و${update} تحديث.`), problems, create, update, warning };
   }
 
   const updateIds = out.flatMap((u) => (u.id ? [u.id] : []));
@@ -955,11 +957,11 @@ export async function importProjectUnits(buffer: ArrayBuffer, projectId: string,
       { timeout: 120_000, maxWait: 20_000 },
     );
   } catch (e) {
-    if (isBusy(e)) return fail(BUSY);
+    if (isBusy(e)) return fail(busy(t));
     throw e;
   }
-  const holds = released ? `، واتلغى ${countAr(released, HOLDS_NOUN)} لفريق المبيعات` : "";
-  return { ok: true, saved: true, message: `تم ✓ ${create} وحدة جديدة و${update} تحديث${holds}.`, problems, create, update };
+  const holds = released ? t(`, and ${countUi(released, HOLDS_NOUN, "en")} for the sales team ${released === 1 ? "was" : "were"} cancelled`, `، واتلغى ${countUi(released, HOLDS_NOUN, "ar")} لفريق المبيعات`) : "";
+  return { ok: true, saved: true, message: t(`Done ✓ ${create} new units and ${update} updates${holds}.`, `تم ✓ ${create} وحدة جديدة و${update} تحديث${holds}.`), problems, create, update };
 }
 
 /** One project's units as a workbook the developer edits and uploads back. */

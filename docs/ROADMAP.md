@@ -38,6 +38,7 @@ The goal of each phase is something real users can open.
 - [x] Visitor statistics per project (views, favorites, comparisons, contact clicks, brochure, price-alert subscribers) for developers in the portal and for the admin, daily totals only
 - [x] Bulk import from an Excel template (developers, projects, unit types, payment plans), with a check step
 - [x] `/dev` landing page presenting the portal and AqarArena Sales
+- [x] Admin, portal, AqarArena Sales and `/dev`: English and Arabic (English default, RTL for Arabic) and light/dark (dark default), chosen per browser; the switches are on every page including sign-in. Not translated: the Excel workbook's own text, emails, and the client-facing offer and comparison pages
 - [x] AqarArena Sales, step 1: sales accounts managed from the portal, `/sales` sign-in, projects overview and profile (spec: `docs/superpowers/specs/2026-11-15-aqararena-three-products-design.md`)
 - [x] AqarArena Sales, step 2: inventory search (filters in the URL, budget as total, down payment or monthly), unit pages with the payment calculator, temporary holds (one per unit, guaranteed by the database; hold length per developer and per project; portal and admin status changes, single or by Excel, release holds), my holds and the team's holds for leads
 - [ ] Before releasing step 2: run `scripts/hold-race.ts` once against a real PostgreSQL (a Neon branch). The local PGlite database runs one transaction at a time, so the local pass doesn't exercise the row lock or the unique index under real concurrency

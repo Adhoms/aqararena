@@ -1,71 +1,94 @@
 import ar from "@/app/[lang]/dictionaries/ar.json";
-import { SALES_NOUN, UNITS_NOUN, countAr, countOneAr, formatDateTimeAr } from "@/lib/format";
+import en from "@/app/[lang]/dictionaries/en.json";
+import { AR, type T } from "@/i18n/ui";
+import { SALES_NOUN, UNITS_NOUN, countOneUi, countUi, formatDateTimeUi } from "@/lib/format";
 import type { HoldReleaseReasonValue, HoldStatusValue, SalesState } from "./holds";
 
-// Arabic wording for the Sales screens, reusing the public site's dictionary where it has it.
+// Wording for the Sales screens in the reader's language, reusing the public site's dictionaries where
+// they have it. `t` comes last and defaults to Arabic, which is what the client's offer and comparison
+// pages (always Arabic) call these with; the screens pass the reader's.
 
-export const STATE_LABELS: Record<SalesState, string> = {
-  AVAILABLE: ar.availability.AVAILABLE,
-  HELD: "محجوزة مؤقتًا",
-  RESERVED: ar.availability.RESERVED,
-  SOLD: ar.availability.SOLD,
-};
+const dictionaries = { ar, en };
 
-export const unitLabel = (u: { building: string | null; unitNumber: string | null }) =>
-  [u.building, u.unitNumber].filter(Boolean).join(" · ") || "وحدة بدون رقم";
+export const stateLabel = (state: SalesState, t: T = AR): string =>
+  ({
+    AVAILABLE: dictionaries[t.locale].availability.AVAILABLE,
+    HELD: t("Temporarily held", "محجوزة مؤقتًا"),
+    RESERVED: dictionaries[t.locale].availability.RESERVED,
+    SOLD: dictionaries[t.locale].availability.SOLD,
+  })[state];
 
-export const floorLabel = (floor: number | null) => (floor === null ? "—" : floor === 0 ? "أرضي" : floor < 0 ? "بدروم" : String(floor));
+export const unitLabel = (u: { building: string | null; unitNumber: string | null }, t: T = AR) =>
+  [u.building, u.unitNumber].filter(Boolean).join(" · ") || t("Unit without a number", "وحدة بدون رقم");
+
+export const floorLabel = (floor: number | null, t: T = AR) =>
+  floor === null ? "—" : floor === 0 ? t("Ground", "أرضي") : floor < 0 ? t("Basement", "بدروم") : String(floor);
 
 const fromDict = (map: Record<string, string>, key: string | null | undefined) => (key ? (map[key] ?? key) : "—");
-export const viewLabel = (v: string | null | undefined) => fromDict(ar.unitViews, v);
-export const orientationLabel = (v: string | null | undefined) => fromDict(ar.orientations, v);
-export const subTypeLabel = (v: string | null | undefined) => fromDict(ar.subTypes, v);
-/** One unit's type, singular (the plural `subTypeLabel` names a category, for the filter). */
-const SUB_TYPE_SINGULAR: Record<string, string> = {
-  APARTMENT: "شقة",
-  STUDIO: "استوديو",
-  DUPLEX: "دوبلكس",
-  PENTHOUSE: "بنتهاوس",
-  TOWNHOUSE: "تاون هاوس",
-  TWIN_HOUSE: "توين هاوس",
-  VILLA: "فيلا",
-  MANSION: "قصر",
-  OFFICE: "مكتب",
-  CLINIC: "عيادة",
-  RETAIL: "محل",
-  FOOD_AND_BEVERAGE: "مطعم أو كافيه",
-  PHARMACY: "صيدلية",
-  BANK: "بنك",
-  CHALET: "شاليه",
-  CABIN: "كابينة",
-  SERVICED_APARTMENT: "شقة فندقية",
-};
-export const subTypeSingular = (v: string | null | undefined) => (v ? (SUB_TYPE_SINGULAR[v] ?? v) : "—");
-export const finishingLabel = (v: string | null | undefined) => fromDict(ar.finishing, v);
+export const viewLabel = (v: string | null | undefined, t: T = AR) => fromDict(dictionaries[t.locale].unitViews, v);
+export const orientationLabel = (v: string | null | undefined, t: T = AR) => fromDict(dictionaries[t.locale].orientations, v);
+export const subTypeLabel = (v: string | null | undefined, t: T = AR) => fromDict(dictionaries[t.locale].subTypes, v);
 
-const RELEASED: Record<HoldReleaseReasonValue, string> = {
-  EXPIRED: "خلص وقته من غير تأكيد",
-  CANCELLED: "اتلغى",
-  PORTAL_STATUS_CHANGE: "اتلغى: الشركة غيّرت حالة الوحدة",
-  ADMIN_STATUS_CHANGE: "اتلغى: AqarArena غيّرت حالة الوحدة",
-  OUT_OF_SALES: "اتلغى: الوحدة مبقتش معروضة لفريق المبيعات",
-  ACCOUNT_DISABLED: "اتلغى: الحساب اتوقف",
-};
+/** One unit's type, singular (the plural `subTypeLabel` names a category, for the filter). */
+export function subTypeSingular(v: string | null | undefined, t: T = AR) {
+  if (!v) return "—";
+  const names: Record<string, string> = {
+    APARTMENT: t("Apartment", "شقة"),
+    STUDIO: t("Studio", "استوديو"),
+    DUPLEX: t("Duplex", "دوبلكس"),
+    PENTHOUSE: t("Penthouse", "بنتهاوس"),
+    TOWNHOUSE: t("Townhouse", "تاون هاوس"),
+    TWIN_HOUSE: t("Twin house", "توين هاوس"),
+    VILLA: t("Villa", "فيلا"),
+    MANSION: t("Mansion", "قصر"),
+    OFFICE: t("Office", "مكتب"),
+    CLINIC: t("Clinic", "عيادة"),
+    RETAIL: t("Shop", "محل"),
+    FOOD_AND_BEVERAGE: t("Restaurant or café", "مطعم أو كافيه"),
+    PHARMACY: t("Pharmacy", "صيدلية"),
+    BANK: t("Bank", "بنك"),
+    CHALET: t("Chalet", "شاليه"),
+    CABIN: t("Cabin", "كابينة"),
+    SERVICED_APARTMENT: t("Serviced apartment", "شقة فندقية"),
+  };
+  return names[v] ?? v;
+}
+export const finishingLabel = (v: string | null | undefined, t: T = AR) => fromDict(dictionaries[t.locale].finishing, v);
 
 /** How a hold ended, for the holds list. */
-export function holdOutcome(h: { status: HoldStatusValue; releaseReason: HoldReleaseReasonValue | null }): string {
-  if (h.status === "CONVERTED") return "اتأكد: الوحدة بقت محجوزة";
-  if (h.status === "RELEASED") return h.releaseReason ? RELEASED[h.releaseReason] : "اتلغى";
-  return "ساري";
+export function holdOutcome(h: { status: HoldStatusValue; releaseReason: HoldReleaseReasonValue | null }, t: T = AR): string {
+  if (h.status === "CONVERTED") return t("Confirmed: the unit is now reserved", "اتأكد: الوحدة بقت محجوزة");
+  if (h.status === "RELEASED") {
+    const released: Record<HoldReleaseReasonValue, string> = {
+      EXPIRED: t("Ran out of time without confirmation", "خلص وقته من غير تأكيد"),
+      CANCELLED: t("Cancelled", "اتلغى"),
+      PORTAL_STATUS_CHANGE: t("Cancelled: the company changed the unit's status", "اتلغى: الشركة غيّرت حالة الوحدة"),
+      ADMIN_STATUS_CHANGE: t("Cancelled: AqarArena changed the unit's status", "اتلغى: AqarArena غيّرت حالة الوحدة"),
+      OUT_OF_SALES: t("Cancelled: the unit is no longer offered to the sales team", "اتلغى: الوحدة مبقتش معروضة لفريق المبيعات"),
+      ACCOUNT_DISABLED: t("Cancelled: the account was suspended", "اتلغى: الحساب اتوقف"),
+    };
+    return h.releaseReason ? released[h.releaseReason] : t("Cancelled", "اتلغى");
+  }
+  return t("Active", "ساري");
 }
 
 /** A live hold as the admin and portal unit pages show it: who holds the unit, and until when. */
-export type HoldBadge = { expiresAt: Date; salesAccount: { nameAr: string } };
-export const holdText = (hold: HoldBadge | undefined) => hold && `${hold.salesAccount.nameAr} لحد ${formatDateTimeAr(hold.expiresAt)}`;
+export type HoldBadge = { expiresAt: Date; salesAccount: { nameAr: string; nameEn?: string | null } };
+export const holdText = (hold: HoldBadge | undefined, t: T = AR) =>
+  hold && t(`${hold.salesAccount.nameEn?.trim() || hold.salesAccount.nameAr} until ${formatDateTimeUi(hold.expiresAt, "en")}`, `${hold.salesAccount.nameAr} لحد ${formatDateTimeUi(hold.expiresAt, "ar")}`);
 
 /** An import's warning before saving, when the file takes held units out of Sales (or off the market). */
-export const holdsLeavingWarning = (units: number) =>
-  units ? `الملف ده هيخرّج من البيع ${countAr(units, UNITS_NOUN)} عليها حجز مؤقت لفريق المبيعات، والحجز هيتلغي.` : undefined;
+export const holdsLeavingWarning = (units: number, t: T = AR) =>
+  units
+    ? t(
+        `This file takes ${countUi(units, UNITS_NOUN, "en")} that have a temporary hold for the sales team out of sale, and the hold will be cancelled.`,
+        `الملف ده هيخرّج من البيع ${countUi(units, UNITS_NOUN, "ar")} عليها حجز مؤقت لفريق المبيعات، والحجز هيتلغي.`,
+      )
+    : undefined;
 
 /** Added to the question before deleting units with confirmed sales: the sales go with them. */
-export const salesGoneNote = (sales: number) => `ده هيشيل كمان ${countOneAr(sales, SALES_NOUN)} في AqarArena Sales من «نشاط المبيعات» نهائي.`;
+export const salesGoneNote = (sales: number, t: T = AR) =>
+  t(
+    `This also permanently removes ${countOneUi(sales, SALES_NOUN, "en")} in AqarArena Sales from "Sales activity".`,
+    `ده هيشيل كمان ${countOneUi(sales, SALES_NOUN, "ar")} في AqarArena Sales من «نشاط المبيعات» نهائي.`,
+  );

@@ -4,6 +4,7 @@ import Form from "next/form";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useTransition, type ComponentProps, type FormEvent } from "react";
 import { readSalesSearch, searchHref, type SalesSearch } from "@/lib/sales/search";
+import { useT } from "@/i18n/client";
 
 const Pending = createContext(false);
 /** The address a submit went to, read once by the results after that search renders. */
@@ -40,10 +41,11 @@ export function SalesSearchForm({ children, ...props }: Omit<ComponentProps<type
 
 /** «بحث», disabled and saying so while the new results load. */
 export function SearchButton({ className }: { className?: string }) {
+  const t = useT();
   const pending = useContext(Pending);
   return (
     <button type="submit" disabled={pending} className={className}>
-      {pending ? "بيدوّر…" : "بحث"}
+      {pending ? t("Searching…", "بيدوّر…") : t("Search", "بحث")}
     </button>
   );
 }

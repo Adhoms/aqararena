@@ -4,6 +4,7 @@ import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, CircleNotch, Copy, FilePdf, ShareNetwork, TelegramLogo, WhatsappLogo } from "@phosphor-icons/react";
 import { AdminForm } from "@/components/admin/admin-form";
 import { emailOfferAction, recordShareAction } from "@/app/sales/offer-actions";
+import { useT } from "@/i18n/client";
 
 // Big, thumb-sized buttons: two to a row on a phone, in one row from `sm` up.
 const button =
@@ -22,7 +23,8 @@ const PDF_WAIT_MS = 4_000;
 const PREFETCH_HEADER = { "X-Offer-Prefetch": "1" };
 
 function NewTab() {
-  return <span className="sr-only">(بتفتح برّه الصفحة)</span>;
+  const t = useT();
+  return <span className="sr-only">{t("(opens outside the page)", "(بتفتح برّه الصفحة)")}</span>;
 }
 
 /**
@@ -58,6 +60,7 @@ export function SharePanel({
   clientEmail: string | null;
   hasClientPhone: boolean;
 }) {
+  const t = useT();
   const canShare = useCanShare();
   const [file, setFile] = useState<File | null>(null);
   const [fetching, setFetching] = useState(false);
@@ -99,7 +102,7 @@ export function SharePanel({
       // Closed without sharing is not an error worth showing. A browser that took the wait for the PDF
       // as the tap being over refuses the sheet: the file is kept, so the next tap opens it at once.
       if (e instanceof DOMException && e.name === "AbortError") return;
-      setNote(f && e instanceof DOMException && e.name === "NotAllowedError" ? "الملف جاهز، اضغط «مشاركة الملف» تاني." : "الموبايل ماقدرش يفتح المشاركة. جرّب واتساب أو انسخ الرابط.");
+      setNote(f && e instanceof DOMException && e.name === "NotAllowedError" ? t("The file is ready; press \"Share the file\" again.", "الملف جاهز، اضغط «مشاركة الملف» تاني.") : t("Your phone couldn't open sharing. Try WhatsApp or copy the link.", "الموبايل ماقدرش يفتح المشاركة. جرّب واتساب أو انسخ الرابط."));
     }
   };
 
@@ -113,7 +116,7 @@ export function SharePanel({
       () => {
         // No clipboard (an old browser, or not allowed): select the link so it can be copied by hand.
         link.current?.select();
-        setNote("انسخ الرابط من الخانة.");
+        setNote(t("Copy the link from the field.", "انسخ الرابط من الخانة."));
       },
     );
   };
@@ -124,33 +127,33 @@ export function SharePanel({
     <section aria-labelledby="share-title" className="admin-panel flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         <h2 id="share-title" className="font-display text-xl">
-          ابعت العرض
+          {t("Send the offer", "ابعت العرض")}
         </h2>
         <p className="m-0 text-sm text-pretty text-muted">
-          {hasClientPhone ? "الواتساب هيفتح على رقم العميل والرسالة جاهزة." : "الرسالة والرابط جاهزين، اختار انت هتبعتهم لمين."}
+          {hasClientPhone ? t("WhatsApp opens on the client's number with the message ready.", "الواتساب هيفتح على رقم العميل والرسالة جاهزة.") : t("The message and link are ready; you choose who to send them to.", "الرسالة والرابط جاهزين، اختار انت هتبعتهم لمين.")}
         </p>
       </div>
 
       <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap">
         <Share href={whatsappUrl} onClick={out("WHATSAPP")} icon={<WhatsappLogo size={20} weight="fill" aria-hidden="true" />}>
-          واتساب
+          {t("WhatsApp", "واتساب")}
         </Share>
         <Share href={telegramUrl} onClick={out("TELEGRAM")} icon={<TelegramLogo size={20} weight="fill" aria-hidden="true" />}>
-          تليجرام
+          {t("Telegram", "تليجرام")}
         </Share>
         {canShare && (
           <button type="button" className={button} onClick={shareSheet} disabled={fetching} aria-busy={fetching || undefined}>
             {fetching ? <CircleNotch size={20} aria-hidden="true" className="animate-spin" /> : <ShareNetwork size={20} aria-hidden="true" />}{" "}
-            {fetching ? "بنجهّز الملف…" : file ? "مشاركة الملف" : "مشاركة"}
+            {fetching ? t("Preparing the file…", "بنجهّز الملف…") : file ? t("Share the file", "مشاركة الملف") : t("Share", "مشاركة")}
           </button>
         )}
         {pdfHref ? (
           <a href={pdfHref} className={button}>
-            <FilePdf size={20} aria-hidden="true" /> تحميل PDF
+            <FilePdf size={20} aria-hidden="true" /> {t("Download PDF", "تحميل PDF")}
           </a>
         ) : (
           <a href={printHref} target="_blank" rel="noopener" className={button}>
-            <FilePdf size={20} aria-hidden="true" /> طباعة / PDF
+            <FilePdf size={20} aria-hidden="true" /> {t("Print / PDF", "طباعة / PDF")}
             <NewTab />
           </a>
         )}
@@ -158,7 +161,7 @@ export function SharePanel({
 
       <div className="flex flex-col gap-1.5 text-sm">
         <label htmlFor="offer-link" className="font-medium text-ink">
-          رابط العرض
+          {t("Offer link", "رابط العرض")}
         </label>
         <div className="flex gap-2">
           <input
@@ -171,20 +174,20 @@ export function SharePanel({
             className={`${input} min-w-0 flex-1 text-muted`}
           />
           <button type="button" onClick={copy} className={`${button} shrink-0 sm:min-h-10`}>
-            {copied ? <Check size={20} aria-hidden="true" className="text-brand" /> : <Copy size={20} aria-hidden="true" />}
-            <span>{copied ? "اتنسخ" : "نسخ"}</span>
+            {copied ? <Check size={20} aria-hidden="true" className="text-brand dark:text-on-dark" /> : <Copy size={20} aria-hidden="true" />}
+            <span>{copied ? t("Copied", "اتنسخ") : t("Copy", "نسخ")}</span>
           </button>
         </div>
         <p role="status" aria-live="polite" className="m-0 text-xs text-muted empty:hidden">
-          {copied ? "الرابط اتنسخ ✓" : note}
+          {copied ? t("Link copied ✓", "الرابط اتنسخ ✓") : note}
         </p>
       </div>
 
       <div className="border-t border-divider pt-5">
-        <AdminForm action={emailOfferAction} submitLabel="ابعت بالإيميل" pendingLabel="بنبعت…" submitClassName="press admin-btn-ghost min-h-11 justify-center sm:min-h-0">
+        <AdminForm action={emailOfferAction} submitLabel={t("Send by email", "ابعت بالإيميل")} pendingLabel={t("Sending…", "بنبعت…")} submitClassName="press admin-btn-ghost min-h-11 justify-center sm:min-h-0">
           <input type="hidden" name="offerId" value={offerId} />
           <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium text-ink">إيميل العميل</span>
+            <span className="font-medium text-ink">{t("Client's email", "إيميل العميل")}</span>
             <input
               name="email"
               type="email"
@@ -196,15 +199,15 @@ export function SharePanel({
               className={input}
             />
             <span id="email-hint" className="text-xs text-pretty text-muted">
-              {pdfHref ? "الـ PDF هيتبعت مرفق مع الرابط، ولو العميل رد الرد هيوصل إيميلك." : "هيتبعت رابط العرض، ولو العميل رد الرد هيوصل إيميلك."}
+              {pdfHref ? t("The PDF is sent as an attachment with the link, and if the client replies, the reply reaches your email.", "الـ PDF هيتبعت مرفق مع الرابط، ولو العميل رد الرد هيوصل إيميلك.") : t("The offer link is sent, and if the client replies, the reply reaches your email.", "هيتبعت رابط العرض، ولو العميل رد الرد هيوصل إيميلك.")}
             </span>
-            <span data-error-for="email" className="text-xs text-red-700 empty:hidden dark:text-red-300" />
+            <span data-error-for="email" className="text-xs text-danger empty:hidden" />
           </label>
         </AdminForm>
       </div>
 
       <details className="group text-sm">
-        <summary className="inline-flex min-h-11 cursor-pointer items-center text-muted hover:text-ink sm:min-h-0">نص الرسالة</summary>
+        <summary className="inline-flex min-h-11 cursor-pointer items-center text-muted hover:text-ink sm:min-h-0">{t("Message text", "نص الرسالة")}</summary>
         <p className="m-0 mt-2 rounded-xl bg-ink/[0.035] p-4 whitespace-pre-line">{message}</p>
       </details>
     </section>

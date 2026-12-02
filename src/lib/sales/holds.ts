@@ -58,7 +58,7 @@ export function readHoldHours(f: FormReader, name: string, { required = false } 
   const typed = f.raw(name) !== "";
   const hours = f.int(name, { required, min: HOLD_HOURS_MIN, max: HOLD_HOURS_MAX });
   // Something typed but not a whole number in range gets one clear message (empty keeps "required").
-  if (typed && f.errors[name]) f.errors[name] = `اكتب عدد ساعات صحيح من ${HOLD_HOURS_MIN} لـ ${HOLD_HOURS_MAX}`;
+  if (typed && f.errors[name]) f.errors[name] = f.t(`Enter a whole number of hours from ${HOLD_HOURS_MIN} to ${HOLD_HOURS_MAX}`, `اكتب عدد ساعات صحيح من ${HOLD_HOURS_MIN} لـ ${HOLD_HOURS_MAX}`);
   return hours;
 }
 

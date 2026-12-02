@@ -1,16 +1,19 @@
+import { nameIn } from "@/i18n/ui";
 import Link from "next/link";
-import { formatDateAr } from "@/lib/format";
+import { formatDateUi } from "@/lib/format";
 import type { OfferRow } from "@/lib/sales/offer-service";
 import { Money } from "./money";
 import { ApproveOfferButton, CancelOfferButton } from "./offer-buttons";
 import { OfferStateBadge } from "./offer-state-badge";
+import { getT } from "@/i18n/server";
 
 /**
  * Offers as rows: the unit and project, the client, the price and the state now. `decide` adds a team
  * lead's approve and reject; `showOwner` names the salesperson. A row never shows the client's link: it
  * opens the offer's page, which shows it only once the offer went out.
  */
-export function OfferList({ offers, decide = false, showOwner = false }: { offers: OfferRow[]; decide?: boolean; showOwner?: boolean }) {
+export async function OfferList({ offers, decide = false, showOwner = false }: { offers: OfferRow[]; decide?: boolean; showOwner?: boolean }) {
+  const t = await getT();
   return (
     <ul className="m-0 flex list-none flex-col p-0">
       {offers.map((o) => {
@@ -22,11 +25,11 @@ export function OfferList({ offers, decide = false, showOwner = false }: { offer
                 <bdi dir="ltr" className="font-semibold">
                   {o.snap?.unit.label ?? "—"}
                 </bdi>
-                {o.snap && <> · {o.snap.project.nameAr}</>}
+                {o.snap && <> · {nameIn(t, o.snap.project.nameAr, o.snap.project.nameEn)}</>}
               </Link>
               <span className="text-sm break-words text-muted">
-                {showOwner && <>{o.salesAccount.nameAr} · </>}
-                <bdi>{o.clientName}</bdi> · {formatDateAr(o.createdAt)}
+                {showOwner && <>{nameIn(t, o.salesAccount.nameAr, o.salesAccount.nameEn)} · </>}
+                <bdi>{o.clientName}</bdi> · {formatDateUi(o.createdAt, t.locale)}
               </span>
               {o.snap && (
                 <span className="text-sm text-body tabular-nums">
@@ -34,7 +37,7 @@ export function OfferList({ offers, decide = false, showOwner = false }: { offer
                   {discount > 0 && (
                     <span className="text-muted">
                       {" "}
-                      · خصم <bdi dir="ltr">{Number(discount.toFixed(2))}%</bdi>
+                      {t("· discount", "· خصم")} <bdi dir="ltr">{Number(discount.toFixed(2))}%</bdi>
                     </span>
                   )}
                 </span>

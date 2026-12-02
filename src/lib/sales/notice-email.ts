@@ -1,9 +1,10 @@
+/* i18n-skip-file: the emails stay Arabic */
 import "server-only";
 import { db } from "@/lib/db";
 import { emailEnabled, sendEmails } from "@/lib/email";
 import { SITE_URL } from "@/lib/site";
 import { withinRate } from "@/lib/throttle";
-import { noticeText, type NoticeEvent } from "./notices";
+import { noticeTextAr, type NoticeEvent } from "./notices";
 import { asSnapshot } from "./offer-snapshot";
 import { salesOfferWhere } from "./scope";
 
@@ -22,7 +23,7 @@ async function send(developerId: string, to: string[], subject: string, event: N
   if (!addresses.length) return;
   if (!(await withinRate(`notice-email:${developerId}`, COMPANY_EMAILS_PER_HOUR, 60))) return;
   const url = `${SITE_URL}/sales/offers/${offerId}`;
-  const text = [oneLine(noticeText(event)), "", `افتحه من هنا: ${url}`, "", "لو مش عايز تنبيهات بالإيميل، اقفلها من «ملفي» في AqarArena Sales."].join("\n");
+  const text = [oneLine(noticeTextAr(event)), "", `افتحه من هنا: ${url}`, "", "لو مش عايز تنبيهات بالإيميل، اقفلها من «ملفي» في AqarArena Sales."].join("\n");
   await sendEmails(addresses.map((address) => ({ to: address, subject, text, linkOnly: url })));
 }
 
@@ -39,9 +40,9 @@ async function offerFor(developerId: string, offerId: string) {
       salesAccountId: true,
       approvedById: true,
       cancelledById: true,
-      salesAccount: { select: { nameAr: true, email: true, emailNotices: true, status: true } },
-      approvedBy: { select: { nameAr: true } },
-      cancelledBy: { select: { nameAr: true } },
+      salesAccount: { select: { nameAr: true, nameEn: true, email: true, emailNotices: true, status: true } },
+      approvedBy: { select: { nameAr: true, nameEn: true } },
+      cancelledBy: { select: { nameAr: true, nameEn: true } },
     },
   });
   const snap = offer && asSnapshot(offer.snapshot);

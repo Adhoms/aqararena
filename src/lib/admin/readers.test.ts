@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { AR } from "@/i18n/ui";
 import { FormReader } from "./form";
 import { FEDDAN_M2, keepLandArea, landFeddanOf, readDeveloper } from "./readers";
 
@@ -7,7 +8,7 @@ import { FEDDAN_M2, keepLandArea, landFeddanOf, readDeveloper } from "./readers"
 const developerForm = (extra: Record<string, string>) => {
   const data = new FormData();
   for (const [k, v] of Object.entries({ nameAr: "مطور", nameEn: "Developer", ...extra })) data.set(k, v);
-  return new FormReader(data);
+  return new FormReader(data, AR);
 };
 
 test("a developer's colours are saved as #rrggbb, or left empty", () => {

@@ -27,14 +27,14 @@ const select = {
   status: true,
   releaseReason: true,
   releasedById: true,
-  salesAccount: { select: { nameAr: true } },
-  releasedBy: { select: { nameAr: true } },
+  salesAccount: { select: { nameAr: true, nameEn: true } },
+  releasedBy: { select: { nameAr: true, nameEn: true } },
   client: { select: { id: true, name: true, ownerId: true } },
   unit: {
     select: {
       building: true,
       unitNumber: true,
-      typology: { select: { code: true, nameAr: true, subType: true, project: { select: { nameAr: true } } } },
+      typology: { select: { code: true, nameAr: true, nameEn: true, subType: true, project: { select: { nameAr: true, nameEn: true } } } },
     },
   },
 } satisfies Prisma.UnitHoldSelect;

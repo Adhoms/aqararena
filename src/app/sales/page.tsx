@@ -5,21 +5,25 @@ import { SalesShell } from "@/components/sales/sales-shell";
 import { SearchFilters, type InvalidFilters } from "@/components/sales/search-filters";
 import { FocusResults } from "@/components/sales/search-form";
 import { UnitResults } from "@/components/sales/unit-results";
-import { UNITS_NOUN, countOneAr, formatCountAr as num } from "@/lib/format";
+import { UNITS_NOUN, formatCountUi, countOneUi } from "@/lib/format";
 import { PAGE_SIZE, SCAN_LIMIT, salesPlans, salesProjects, searchUnits } from "@/lib/sales/inventory";
 import type { SalesPlan } from "@/lib/sales/budget";
 import { activeFilterCount, readSalesSearch, searchHref, type SalesSearch } from "@/lib/sales/search";
 import { requireSales } from "@/lib/sales/session";
+import { getT } from "@/i18n/server";
+import { nameIn } from "@/i18n/ui";
 
-export const metadata: Metadata = { title: "المخزون" };
-
-/** "وحدة واحدة", "وحدتين", "٧ وحدات", "٦٥ وحدة". */
-const units = (n: number) => (n === 0 ? "مفيش وحدات" : countOneAr(n, UNITS_NOUN));
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("Inventory", "المخزون") };
+}
 
 // The inventory search: every unit of the company's published projects, available ones first.
 // The filters live in the address, so a search can be sent to a colleague as a link.
 // The page reads the session and the address on every request (the Sales layout's Suspense holds it).
 export default async function SalesInventoryPage({ searchParams }: PageProps<"/sales">) {
+  const t = await getT();
+  const units = (n: number) => (n === 0 ? t("No units", "مفيش وحدات") : countOneUi(n, UNITS_NOUN, t.locale));
   const me = await requireSales();
   const params = await searchParams;
   const asked = readSalesSearch(params);
@@ -65,20 +69,20 @@ export default async function SalesInventoryPage({ searchParams }: PageProps<"/s
   const heading = !capped
     ? units(rows.length)
     : rows.length >= SCAN_LIMIT
-      ? `أكتر من ${num(SCAN_LIMIT)} وحدة`
+      ? t(`More than ${formatCountUi(SCAN_LIMIT, t.locale)} units`, `أكتر من ${formatCountUi(SCAN_LIMIT, t.locale)} وحدة`)
       : rows.length === 0
-        ? `مفيش وحدات في أول ${num(SCAN_LIMIT)}`
-        : `${units(rows.length)} أو أكتر`;
+        ? t(`No units in the first ${formatCountUi(SCAN_LIMIT, t.locale)}`, `مفيش وحدات في أول ${formatCountUi(SCAN_LIMIT, t.locale)}`)
+        : t(`${units(rows.length)} or more`, `${units(rows.length)} أو أكتر`);
 
   return (
-    <SalesShell me={me} title="المخزون">
+    <SalesShell me={me} title={t("Inventory", "المخزون")}>
       {params.password && (
         <p role="status" className="admin-panel admin-ok">
-          تم تغيير كلمة المرور ✓
+          {t("Password changed ✓", "تم تغيير كلمة المرور ✓")}
         </p>
       )}
       {projects.length === 0 ? (
-        <p className="admin-panel text-sm text-muted">لسه مفيش مشروعات منشورة بأسعار لشركتك على AqarArena.</p>
+        <p className="admin-panel text-sm text-muted">{t("There are no projects published with prices for your company on AqarArena yet.", "لسه مفيش مشروعات منشورة بأسعار لشركتك على AqarArena.")}</p>
       ) : (
         <>
           <ProjectChips projects={projects} search={search} />
@@ -97,44 +101,44 @@ export default async function SalesInventoryPage({ searchParams }: PageProps<"/s
               <FocusResults key={address} target="results-title" />
               <h2 id="results-title" tabIndex={-1} className="scroll-mt-4 rounded-md font-display text-xl">
                 {heading}
-                {project && <span className="text-muted"> في {project.nameAr}</span>}
+                {project && <span className="text-muted"> {t("in", "في")} {nameIn(t, project.nameAr, project.nameEn)}</span>}
               </h2>
               {pages > 1 && (
                 <span className="text-sm text-muted">
-                  صفحة {num(page)} من {num(pages)}
+                  {t("Page", "صفحة")} {formatCountUi(page, t.locale)} {t("of", "من")} {formatCountUi(pages, t.locale)}
                 </span>
               )}
             </div>
             {capped && (
               <p className="m-0 rounded-xl bg-brass-soft px-4 py-3 text-sm text-brass-dark">
-                فيه وحدات أكتر من اللي ظاهرة هنا (البحث بيشوف أول {num(SCAN_LIMIT)} وحدة، المتاح الأول). ضيّق البحث بمشروع أو نوع أو عدد غرف عشان تشوفها كلها.
+                {t("There are more units than shown here (the search looks at the first", "فيه وحدات أكتر من اللي ظاهرة هنا (البحث بيشوف أول")} {formatCountUi(SCAN_LIMIT, t.locale)} {t("units, available ones first). Narrow the search by project, type or number of bedrooms to see them all.", "وحدة، المتاح الأول). ضيّق البحث بمشروع أو نوع أو عدد غرف عشان تشوفها كلها.")}
               </p>
             )}
             {shown.length === 0 ? (
               <p className="m-0 rounded-2xl border border-dashed border-line-strong px-5 py-6 text-sm text-muted">
                 {count > 0 ? (
                   <>
-                    {search.budget ? "جرّب ميزانية أكبر أو شيل فلتر" : "جرّب تشيل فلتر"}، أو <Link href={clearHref}>امسح الفلاتر</Link>.
+                    {search.budget ? t("Try a bigger budget or remove a filter", "جرّب ميزانية أكبر أو شيل فلتر") : t("Try removing a filter", "جرّب تشيل فلتر")}{t(", or", "، أو")} <Link href={clearHref}>{t("clear the filters", "امسح الفلاتر")}</Link>.
                   </>
                 ) : (
-                  "لسه متسجلش وحدات هنا."
+                  t("No units registered here yet.", "لسه متسجلش وحدات هنا.")
                 )}
               </p>
             ) : (
               <UnitResults rows={shown} basis={search.budget ? search.by : null} showProject={!project} owner={me.id} />
             )}
             {pages > 1 && (
-              <nav aria-label="صفحات النتايج" className="flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-4">
+              <nav aria-label={t("Result pages", "صفحات النتايج")} className="flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-4">
                 {page > 1 ? (
-                  <Link href={searchHref(search, { page: page - 1 })} rel="prev" aria-label="الصفحة السابقة" className="press admin-btn-ghost min-h-11">
-                    <span aria-hidden="true">→</span> السابقة
+                  <Link href={searchHref(search, { page: page - 1 })} rel="prev" aria-label={t("Previous page", "الصفحة السابقة")} className="press admin-btn-ghost min-h-11">
+                    <span aria-hidden="true">{t("←", "→")}</span> {t("Previous", "السابقة")}
                   </Link>
                 ) : (
                   <span />
                 )}
                 {page < pages ? (
-                  <Link href={searchHref(search, { page: page + 1 })} rel="next" aria-label="الصفحة التالية" className="press admin-btn-ghost min-h-11">
-                    التالية <span aria-hidden="true">←</span>
+                  <Link href={searchHref(search, { page: page + 1 })} rel="next" aria-label={t("Next page", "الصفحة التالية")} className="press admin-btn-ghost min-h-11">
+                    {t("Next", "التالية")} <span aria-hidden="true">{t("→", "←")}</span>
                   </Link>
                 ) : (
                   <span />

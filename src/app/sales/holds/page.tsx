@@ -1,3 +1,4 @@
+import { nameIn } from "@/i18n/ui";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -6,15 +7,19 @@ import { CancelHoldButton, ConvertHoldButton } from "@/components/sales/hold-but
 import { HoldFor } from "@/components/sales/hold-for";
 import { HoldStatus } from "@/components/sales/hold-status";
 import { SalesShell } from "@/components/sales/sales-shell";
-import { formatCountAr as num, formatDateAr, formatDateTimeAr } from "@/lib/format";
+import { formatCountUi, formatDateTimeUi, formatDateUi } from "@/lib/format";
 import { holdOutcome, subTypeSingular, unitLabel } from "@/lib/sales/labels";
 import { myHolds, RECENT_DAYS, RECENT_LIMIT, type HoldRow } from "@/lib/sales/my-holds";
 import { requireSales } from "@/lib/sales/session";
+import { getT } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "حجوزاتي" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("My holds", "حجوزاتي") };
+}
 
 /** One hold. `linked` false: Sales no longer shows the unit, so it is named without a link to its page. */
-function HoldItem({
+async function HoldItem({
   h,
   viewer,
   detail,
@@ -29,13 +34,14 @@ function HoldItem({
   linked?: boolean;
   children?: ReactNode;
 }) {
-  const t = h.unit.typology;
+  const t = await getT();
+  const ty = h.unit.typology;
   const name = (
     <>
       <bdi dir="ltr" className="font-semibold">
-        {unitLabel(h.unit)}
+        {unitLabel(h.unit, t)}
       </bdi>{" "}
-      · {h.unit.typology.project.nameAr}
+      · {nameIn(t, h.unit.typology.project.nameAr, h.unit.typology.project.nameEn)}
     </>
   );
   return (
@@ -49,7 +55,7 @@ function HoldItem({
           <span className="inline-flex flex-wrap items-center gap-x-1 font-medium text-ink">{name}</span>
         )}
         <span className="text-sm text-muted">
-          <bdi dir="ltr">{t.code}</bdi> · {t.nameAr ?? subTypeSingular(t.subType)}
+          <bdi dir="ltr">{ty.code}</bdi> · {nameIn(t, ty.nameAr, ty.nameEn) ?? subTypeSingular(ty.subType, t)}
         </span>
         <span className={`text-sm ${tone === "good" ? "admin-ok" : "text-body"}`}>{detail}</span>
         {(h.client || h.clientNote) && (
@@ -69,23 +75,24 @@ const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm t
 // My live holds, how my holds of the last 30 days ended, and for a team lead the team's live holds.
 // It reads the session on every request, so it renders per request (the Sales layout's Suspense holds it).
 export default async function SalesHoldsPage() {
+  const t = await getT();
   const me = await requireSales();
   const { mine, recent, team } = await myHolds({ id: me.id, role: me.role, developerId: me.developer.id });
   const isLead = me.role === "LEAD";
 
   return (
-    <SalesShell me={me} title="حجوزاتي">
+    <SalesShell me={me} title={t("My holds", "حجوزاتي")}>
       {/* The result of confirming or cancelling, above the lists: the row that ran it leaves the page. */}
       <HoldStatus top>
-        <Panel title={`السارية (${num(mine.length)})`}>
+        <Panel title={t(`Live (${formatCountUi(mine.length, t.locale)})`, `السارية (${formatCountUi(mine.length, t.locale)})`)}>
           {mine.length === 0 ? (
             <Empty>
-              مفيش حجوزات سارية دلوقتي. احجز وحدة من صفحتها في <Link href="/sales">المخزون</Link>.
+              {t("No live holds right now. Hold a unit from its page in", "مفيش حجوزات سارية دلوقتي. احجز وحدة من صفحتها في")} <Link href="/sales">{t("Inventory", "المخزون")}</Link>.
             </Empty>
           ) : (
             <List>
               {mine.map((h) => (
-                <HoldItem key={h.id} h={h} viewer={me} detail={`لحد ${formatDateTimeAr(h.expiresAt)}`}>
+                <HoldItem key={h.id} h={h} viewer={me} detail={t(`until ${formatDateTimeUi(h.expiresAt, t.locale)}`, `لحد ${formatDateTimeUi(h.expiresAt, t.locale)}`)}>
                   <ConvertHoldButton holdId={h.id} />
                   <CancelHoldButton holdId={h.id} />
                 </HoldItem>
@@ -95,14 +102,14 @@ export default async function SalesHoldsPage() {
         </Panel>
 
         {isLead && (
-          <Panel title={`حجوزات الفريق (${num(team.length)})`}>
+          <Panel title={t(`Team holds (${formatCountUi(team.length, t.locale)})`, `حجوزات الفريق (${formatCountUi(team.length, t.locale)})`)}>
             {team.length === 0 ? (
-              <Empty>مفيش حد من الفريق حاجز وحدات دلوقتي.</Empty>
+              <Empty>{t("Nobody on the team is holding units right now.", "مفيش حد من الفريق حاجز وحدات دلوقتي.")}</Empty>
             ) : (
               <List>
                 {team.map((h) => (
-                  <HoldItem key={h.id} h={h} viewer={me} detail={`${h.salesAccount.nameAr} · لحد ${formatDateTimeAr(h.expiresAt)}`}>
-                    <CancelHoldButton holdId={h.id} holder={h.salesAccount.nameAr} />
+                  <HoldItem key={h.id} h={h} viewer={me} detail={t(`${nameIn(t, h.salesAccount.nameAr, h.salesAccount.nameEn)} · until ${formatDateTimeUi(h.expiresAt, t.locale)}`, `${nameIn(t, h.salesAccount.nameAr, h.salesAccount.nameEn)} · لحد ${formatDateTimeUi(h.expiresAt, t.locale)}`)}>
+                    <CancelHoldButton holdId={h.id} holder={nameIn(t, h.salesAccount.nameAr, h.salesAccount.nameEn)} />
                   </HoldItem>
                 ))}
               </List>
@@ -110,9 +117,9 @@ export default async function SalesHoldsPage() {
           </Panel>
         )}
 
-        <Panel title={recent.length >= RECENT_LIMIT ? `آخر ${num(RECENT_LIMIT)} حجز` : `آخر ${num(RECENT_DAYS)} يوم`}>
+        <Panel title={recent.length >= RECENT_LIMIT ? t(`Last ${formatCountUi(RECENT_LIMIT, t.locale)} holds`, `آخر ${formatCountUi(RECENT_LIMIT, t.locale)} حجز`) : t(`Last ${formatCountUi(RECENT_DAYS, t.locale)} days`, `آخر ${formatCountUi(RECENT_DAYS, t.locale)} يوم`)}>
           {recent.length === 0 ? (
-            <Empty>مفيش حجوزات خلصت في آخر {num(RECENT_DAYS)} يوم.</Empty>
+            <Empty>{t("No holds ended in the last", "مفيش حجوزات خلصت في آخر")} {formatCountUi(RECENT_DAYS, t.locale)} {t("days.", "يوم.")}</Empty>
           ) : (
             <List>
               {recent.map((h) => (
@@ -122,7 +129,7 @@ export default async function SalesHoldsPage() {
                   viewer={me}
                   linked={h.inSales}
                   tone={h.status === "CONVERTED" ? "good" : undefined}
-                  detail={`${holdOutcome(h)}${h.releasedBy && h.releasedById !== h.salesAccountId ? ` بواسطة ${h.releasedBy.nameAr}` : ""}${!h.inSales && h.releaseReason !== "OUT_OF_SALES" ? " · الوحدة مبقتش معروضة" : ""} · اتعمل ${formatDateAr(h.createdAt)}`}
+                  detail={`${holdOutcome(h, t)}${h.releasedBy && h.releasedById !== h.salesAccountId ? t(` by ${nameIn(t, h.releasedBy.nameAr, h.releasedBy.nameEn)}`, ` بواسطة ${nameIn(t, h.releasedBy.nameAr, h.releasedBy.nameEn)}`) : ""}${!h.inSales && h.releaseReason !== "OUT_OF_SALES" ? t(" · the unit is no longer offered", " · الوحدة مبقتش معروضة") : ""} · ${t("made", "اتعمل")} ${formatDateUi(h.createdAt, t.locale)}`}
                 />
               ))}
             </List>

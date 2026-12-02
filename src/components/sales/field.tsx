@@ -21,7 +21,7 @@ export function Field({ name, id, label, hint, children }: { name: string; id: s
           {hint}
         </span>
       )}
-      <span id={`${id}-error`} data-error-for={name} className="text-xs text-red-700 empty:hidden dark:text-red-300" />
+      <span id={`${id}-error`} data-error-for={name} className="text-xs text-danger empty:hidden" />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { AR } from "@/i18n/ui";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FormReader } from "@/lib/admin/form";
@@ -28,7 +29,7 @@ import {
 const form = (values: Record<string, string>) => {
   const data = new FormData();
   for (const [k, v] of Object.entries(values)) data.set(k, v);
-  return new FormReader(data);
+  return new FormReader(data, AR);
 };
 const agent: ClientActor = { id: "a1", role: "AGENT", developerId: "devX" };
 const colleague: ClientActor = { id: "a2", role: "AGENT", developerId: "devX" };

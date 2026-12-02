@@ -60,7 +60,7 @@ export function readProject(f: FormReader) {
   const landFeddan = f.number("landFeddan", { min: 0 });
   const lat = f.number("latitude", { min: 21, max: 32 });
   const lng = f.number("longitude", { min: 24, max: 37 });
-  if ((lat === null) !== (lng === null)) f.errors.longitude = "أدخل خط العرض وخط الطول معًا";
+  if ((lat === null) !== (lng === null)) f.errors.longitude = f.t("Enter both latitude and longitude", "أدخل خط العرض وخط الطول معًا");
   return {
     nameAr: f.requiredText("nameAr", 200),
     nameEn,
@@ -118,18 +118,18 @@ export function readTypology(f: FormReader) {
  * payment, years, frequency and delivery payment are taken from the steps, so they needn't be typed.
  */
 export function readPaymentPlan(f: FormReader) {
-  const parsed = parseSteps(f.text("steps", { max: MAX_SCHEDULE_LENGTH }) ?? "");
+  const parsed = parseSteps(f.text("steps", { max: MAX_SCHEDULE_LENGTH }) ?? "", f.t);
   if (parsed.error) f.errors.steps ??= parsed.error;
   const terms = parsed.steps.length ? termsFromSteps(parsed.steps) : null;
   // The terms are needed only for a plan without a schedule; a schedule with a mistake shows that mistake alone.
   const needTerms = !terms && f.raw("steps") === "";
   const down = f.pct("downPaymentPct", { required: needTerms });
   const delivery = f.pct("deliveryPaymentPct") ?? 0;
-  if (!terms && down !== null && down + delivery > 100) f.errors.deliveryPaymentPct = "المقدم + دفعة الاستلام أكثر من 100%";
+  if (!terms && down !== null && down + delivery > 100) f.errors.deliveryPaymentPct = f.t("Down payment + delivery payment is more than 100%", "المقدم + دفعة الاستلام أكثر من 100%");
   const years = f.int("years", { required: needTerms, min: 0, max: 30 });
   const frequency = f.oneOf("frequency", INSTALLMENT_FREQUENCIES, { required: needTerms });
   const maintenancePct = f.pct("maintenancePct");
-  if (parsed.steps.some((s) => s.kind === "MAINTENANCE") && !maintenancePct) f.errors.maintenancePct ??= "فيه دفعات صيانة، اكتب وديعة الصيانة %";
+  if (parsed.steps.some((s) => s.kind === "MAINTENANCE") && !maintenancePct) f.errors.maintenancePct ??= f.t("There are maintenance payments: enter the maintenance deposit %", "فيه دفعات صيانة، اكتب وديعة الصيانة %");
   return {
     nameAr: f.text("nameAr", { max: 200 }),
     nameEn: f.text("nameEn", { max: 200 }),

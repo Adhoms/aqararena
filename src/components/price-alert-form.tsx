@@ -25,7 +25,7 @@ export function PriceAlertForm({ locale, project, labels }: { locale: "ar" | "en
     <label className="flex flex-col gap-1.5 text-sm">
       <span className="font-medium text-ink">{label}</span>
       {el}
-      {e[name] && <span className="text-xs text-red-700 dark:text-red-300">{e[name]}</span>}
+      {e[name] && <span className="text-xs text-red-700">{e[name]}</span>}
     </label>
   );
 
@@ -56,7 +56,7 @@ export function PriceAlertForm({ locale, project, labels }: { locale: "ar" | "en
         >
           {pending ? labels.sending : labels.send}
         </button>
-        <p role="status" aria-live="polite" className="text-sm text-red-700 dark:text-red-300">
+        <p role="status" aria-live="polite" className="text-sm text-red-700">
           {!pending && state.message}
         </p>
       </div>

@@ -1,3 +1,4 @@
+import { AR } from "@/i18n/ui";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FormReader } from "@/lib/admin/form";
@@ -29,7 +30,7 @@ const offer = (over: Partial<OfferFacts> = {}): OfferFacts => ({ salesAccountId:
 const form = (values: Record<string, string>) => {
   const data = new FormData();
   for (const [k, v] of Object.entries(values)) data.set(k, v);
-  return new FormReader(data);
+  return new FormReader(data, AR);
 };
 
 test("discount within the role's limit goes out at once, above it waits for a lead", () => {

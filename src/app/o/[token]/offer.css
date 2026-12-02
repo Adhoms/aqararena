@@ -1,9 +1,14 @@
-/* The client's offer (spec section 7): landscape 16:10 sheets, the same on screen and on paper. Each
-   sheet is one printed page of 297 x 185.625 mm; on screen it keeps that ratio from tablet width up,
-   and on a phone it grows with its content. Sizes inside a sheet are in container units, so a sheet
-   reads the same at 1120 px on a laptop and at 297 mm (1123 CSS px) on paper. */
+/* The client's offer (spec section 7): a brochure of landscape sheets, the same on screen and on paper.
+   Each sheet is one printed page of 297 x 193.68 mm (the ratio of the sample brochure); on screen it
+   keeps that ratio from tablet width up, and on a phone it grows with its content. Sizes inside a
+   sheet are in container units, so a sheet reads the same at 1120 px on a laptop and at 297 mm
+   (1123 CSS px) on paper.
+
+   The colours are the developer's: components/offer/brand.ts sets the --o-* variables on the document
+   from its two brand colours (lib/catalog/brand.ts keeps every pair readable). The values below are
+   AqarArena's own, used until they are set. */
 @page {
-  size: 297mm 185.625mm;
+  size: 297mm 193.68mm;
   margin: 0;
 }
 
@@ -14,19 +19,42 @@
     color-scheme: light;
     --color-surface: #ffffff;
     --sheet-radius: 20px;
+    --o-deep: #0d221e;
+    --o-on-deep: #ffffff;
+    --o-on-deep-muted: #a4b3ae;
+    --o-ink: #0d221e;
+    --o-accent: #8c5a0e;
+    --o-accent-deep: #e2a84a;
+    --o-tint: #faf3e8;
+    --o-tint-strong: #f3e2c5;
+    --o-line: #e5cfa6;
+    --o-muted: color-mix(in srgb, var(--o-ink) 58%, white);
+    --o-body: color-mix(in srgb, var(--o-ink) 82%, white);
+    font-family: var(--o-text);
+  }
+  /* The offer's language picks its faces: a classic serif for titles in English, the site's Arabic
+     faces in Arabic. The PDF browser on the server has no font of its own, so none may be missing. */
+  .offer-doc[lang="en"] {
+    --o-display: var(--font-offer-serif), var(--font-alexandria), Georgia, serif;
+    --o-text: var(--font-offer-sans), var(--font-plex-arabic), system-ui, sans-serif;
+  }
+  .offer-doc[lang="ar"] {
+    --o-display: var(--font-alexandria), var(--font-plex-arabic), system-ui, sans-serif;
+    --o-text: var(--font-plex-arabic), system-ui, sans-serif;
   }
 
   .offer-sheet {
     container-type: inline-size;
     position: relative;
-    /* clip, not hidden: a sheet with the 16:10 ratio still grows with its content when the screen is
+    /* clip, not hidden: a sheet with the fixed ratio still grows with its content when the screen is
        narrower than the sheet's content needs (tablets), as a box that is no scroll container keeps
        its content-based minimum height. On paper the height is fixed below. */
     overflow: clip;
     width: 100%;
     max-width: 1120px;
     margin-inline: auto;
-    background: var(--color-surface);
+    background: #fff;
+    color: var(--o-ink);
     border-radius: var(--sheet-radius);
     /* One quiet edge so a white sheet reads as paper on the page's ground. */
     box-shadow: 0 0 0 1px rgb(16 38 33 / 0.06);
@@ -35,7 +63,7 @@
   }
   @media (min-width: 768px) {
     .offer-sheet {
-      aspect-ratio: 16 / 10;
+      aspect-ratio: 1739 / 1134;
     }
   }
 
@@ -53,18 +81,47 @@
     font-size: max(19px, 2.2cqw);
   }
   .offer-sheet .t-xl {
-    font-size: max(23px, 3.1cqw);
+    font-size: max(24px, 3.2cqw);
   }
   .offer-sheet .t-2xl {
-    font-size: max(32px, 5.4cqw);
+    font-size: max(32px, 5cqw);
+  }
+  .offer-sheet .t-3xl {
+    font-size: max(38px, 6.4cqw);
   }
 
-  /* Display lines: tight, as on the public site's headings. */
-  .offer-sheet .t-display {
-    font-family: var(--font-display);
+  /* Titles. In English a light serif in spaced capitals; in Arabic the display face, no spacing. */
+  .offer-sheet .o-display {
+    font-family: var(--o-display);
+    font-weight: 400;
+    line-height: 1.12;
+    /* The serif's own figures sit on the baseline like small capitals; unit codes and prices need lining ones. */
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1;
+  }
+  /* Arabic inside an English offer (the project's Arabic name): the Arabic display face first. The English
+     serif's fallback face would otherwise take it where the machine has a system serif. */
+  .offer-sheet .o-ar {
+    font-family: var(--font-alexandria), var(--font-plex-arabic), system-ui, sans-serif;
     font-weight: 300;
-    letter-spacing: -0.015em;
-    line-height: 1.1;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .offer-doc[lang="ar"] .o-display {
+    font-weight: 300;
+  }
+  .offer-doc[lang="en"] .o-caps {
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+  }
+  .offer-sheet .o-label {
+    color: var(--o-muted);
+    font-size: max(11px, 0.98cqw);
+    line-height: 1.3;
+  }
+  .offer-doc[lang="en"] .o-label {
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
   }
 
   /* Uploaded pictures get the same faint edge, so a white floor plan doesn't melt into the sheet. */
@@ -73,8 +130,51 @@
     outline-offset: -1px;
   }
 
-  /* The schedule: figures in columns, a tone step every other row instead of rules. Square cell
-     fills: rounded cells leave hairline seams between neighbours in PDF viewers. */
+  /* Soft rings behind the cover, the divider and the closing sheet: the only ornament, drawn in the
+     developer's accent so every company's offer looks like its own. */
+  .offer-sheet .o-rings {
+    position: absolute;
+    inset-inline-end: -14cqw;
+    bottom: -22cqw;
+    width: 56cqw;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--o-accent-deep) 38%, transparent);
+    box-shadow:
+      0 0 0 3.2cqw color-mix(in srgb, var(--o-accent-deep) 7%, transparent),
+      0 0 0 3.2cqw color-mix(in srgb, var(--o-accent-deep) 22%, transparent) inset,
+      0 0 0 7cqw color-mix(in srgb, var(--o-accent-deep) 5%, transparent);
+    pointer-events: none;
+  }
+
+  /* Rows of facts: a label, a value, a hairline. */
+  .offer-facts {
+    margin: 0;
+    display: grid;
+    grid-template-columns: max-content 1fr;
+  }
+  .offer-facts > div {
+    display: contents;
+  }
+  .offer-facts dt,
+  .offer-facts dd {
+    margin: 0;
+    padding-block: max(5px, 0.62cqw);
+    padding-inline-start: 3cqw;
+    border-bottom: 1px solid var(--o-line);
+  }
+  .offer-facts dt {
+    color: var(--o-muted);
+    font-size: max(12px, 1.1cqw);
+  }
+  .offer-facts dd {
+    font-weight: 500;
+    font-size: max(13px, 1.3cqw);
+    text-align: end;
+  }
+
+  /* The schedule: figures in columns, a tone step every other row. Square cell fills: rounded cells
+     leave hairline seams between neighbours in PDF viewers. */
   .offer-table {
     width: 100%;
     border-collapse: separate;
@@ -83,23 +183,25 @@
   }
   .offer-table th,
   .offer-table td {
-    padding: max(5px, 0.5cqw) max(8px, 0.9cqw);
+    padding: max(4px, 0.42cqw) max(8px, 0.9cqw);
     text-align: center;
     white-space: nowrap;
+    border-bottom: 1px solid var(--o-line);
   }
   .offer-table tr > :first-child {
     text-align: start;
   }
   .offer-table thead th {
-    background: var(--color-deep);
-    color: var(--color-on-dark);
-    font-weight: 500;
+    background: var(--o-tint-strong);
+    color: var(--o-ink);
+    font-weight: 600;
+    border-bottom: 0;
   }
   .offer-table tbody tr:nth-child(even) > * {
-    background: rgb(16 38 33 / 0.035);
+    background: color-mix(in srgb, var(--o-tint) 55%, white);
   }
   .offer-table tfoot tr > * {
-    background: var(--color-brass-soft);
+    background: var(--o-tint-strong);
     font-weight: 600;
   }
 }
@@ -116,7 +218,7 @@
   .offer-sheet {
     width: 297mm;
     max-width: none;
-    height: 185.625mm;
+    height: 193.68mm;
     aspect-ratio: auto;
     border-radius: 0;
     box-shadow: none;

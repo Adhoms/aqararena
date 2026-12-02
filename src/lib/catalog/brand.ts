@@ -59,6 +59,8 @@ export type BrandPalette = {
   /** Text on `deep`. */
   onDeep: string;
   onDeepMuted: string;
+  /** Text on a light page: the primary colour when it is dark enough, else AqarArena's ink. */
+  ink: string;
   /** Titles and figures on a light page. */
   accent: string;
   /** The accent where it sits on `deep`. */
@@ -78,6 +80,7 @@ export function brandPalette(primary: string | null | undefined, accent: string 
     deep,
     onDeep,
     onDeepMuted: mix(onDeep, deep, 0.32),
+    ink: contrast(deep, WHITE) >= 7 ? deep : INK,
     accent: readableOn(base, WHITE, "#000000"),
     accentOnDeep: readableOn(base, deep, onDeep),
     tint: mix(base, WHITE, 0.88),

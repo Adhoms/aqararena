@@ -74,6 +74,8 @@ export const SHEETS: SheetDef[] = [
       { key: "aboutAr", header: "نبذة بالعربية", type: "text", width: 40 },
       { key: "aboutEn", header: "نبذة بالإنجليزية", type: "text", width: 40 },
       { key: "logoUrl", header: "رابط الشعار", type: "url", width: 30 },
+      { key: "brandColor", header: "اللون الأساسي", type: "text", help: "مثل #0B3A44: لون غلاف عروض الأسعار" },
+      { key: "accentColor", header: "اللون المميز", type: "text", help: "مثل #C9A36B: لون العناوين والأرقام في العرض" },
       { key: "verified", header: "أرقام موثّقة", type: "bool", choices: CHOICES.yesNo, help: "نعم = اتأكدت من الأرقام مع المطور" },
     ],
   },

@@ -27,6 +27,24 @@ export function DeveloperForm({ developer }: { developer?: Developer }) {
           </Row>
           <UploadField name="logoUrl" label="الشعار" defaultValue={d?.logoUrl} folder={`developers/${d?.id ?? "new"}`} hint="PNG أو SVG بخلفية شفافة إن أمكن" />
           <Row>
+            <TextField
+              name="brandColor"
+              label="اللون الأساسي"
+              hint="لون غلاف عروض الأسعار وصفحة الختام، مثل #0B3A44. فاضي: ألوان AqarArena."
+              defaultValue={d?.brandColor}
+              placeholder="#0B3A44"
+              dir="ltr"
+            />
+            <TextField
+              name="accentColor"
+              label="اللون المميّز"
+              hint="لون العناوين والأرقام في العرض، مثل #C9A36B. بيتعدّل تلقائي لو مش مقروء على الخلفية."
+              defaultValue={d?.accentColor}
+              placeholder="#C9A36B"
+              dir="ltr"
+            />
+          </Row>
+          <Row>
             <TextArea name="aboutAr" label="نبذة بالعربية" defaultValue={d?.aboutAr} rows={4} />
             <TextArea name="aboutEn" label="نبذة بالإنجليزية" defaultValue={d?.aboutEn} rows={4} dir="ltr" />
           </Row>

@@ -106,6 +106,8 @@ export function draftFromDeveloper(d: {
   nameEn: string;
   foundedYear: number | null;
   logoUrl: string | null;
+  brandColor: string | null;
+  accentColor: string | null;
   aboutAr: string | null;
   aboutEn: string | null;
   hotline: string | null;

@@ -206,6 +206,10 @@ model Developer {
   nameEn            String
   logoUrl           String?
   coverUrl          String?
+  /// The company's two colours, "#rrggbb": its client offers are drawn with them (lib/catalog/brand.ts).
+  /// Empty: AqarArena's own.
+  brandColor        String?
+  accentColor       String?
   foundedYear       Int?
   aboutAr           String?
   aboutEn           String?

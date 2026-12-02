@@ -6,7 +6,6 @@
     "compareTitle": "Compare projects",
     "developersTitle": "Real estate developers"
   },
-  "demoNotice": "Preview version: every name and number shown is a placeholder.",
   "nav": {
     "label": "Main",
     "home": "AqarArena home",
@@ -439,7 +438,7 @@
     "plans": "Plans",
     "contactUs": "Contact us",
     "language": "Language",
-    "neutrality": "AqarArena is a showcase platform only. We don't sell, rent or broker; all data is provided by developers.",
+    "neutrality": "AqarArena is a showcase platform only. We don't sell, rent or broker. Data comes from developers or published sources, shown with its update date where there is one; confirm it with the developer before any decision.",
     "rights": "All rights reserved",
     "developerLogin": "Developer sign-in",
     "about": "About AqarArena",
